@@ -64,7 +64,7 @@ static void bindAction(NSControl *v, uint32_t action, NSString *title, bool enab
     v.target = NSApp.delegate;
     v.action = NSSelectorFromString(@"control:");
     v.tag = action;
-    v.enabled = enabled && (!readOnly || action == 7 || action == 27 || action == 28 || (action >= 10 && action <= 14));
+    v.enabled = enabled && (!readOnly || action == 7 || action == 27 || action == 28 || (action >= 10 && action <= 15));
     [v setAccessibilityLabel:title];
 }
 static void hit(NSView *parent, NSString *title, uint32_t action) {
@@ -344,4 +344,111 @@ void mk_entry(uint64_t time, SLICE(icon), SLICE(title), SLICE(detail)) {
     f.alignment = NSTextAlignmentRight;
     f.autoresizingMask = NSViewMinXMargin;
     y += 52;
+}
+
+// A static miniature desktop behind the very same Island view as the HUD.
+@interface Skyline : Flipped
+@end
+@implementation Skyline
+- (void)drawRect:(NSRect)dirty {
+    (void)dirty;
+    CGFloat w = NSWidth(self.bounds), h = NSHeight(self.bounds);
+    NSGradient *sky = [[NSGradient alloc] initWithColors:@[rgb(0x141434),rgb(0x4c589a),rgb(0xee9caa)]];
+    [sky drawFromPoint:NSMakePoint(0,0) toPoint:NSMakePoint(0,h) options:0];
+    for (int i=0;i<85;i++) {
+        CGFloat x = (i*217+33)%503/503.*w, y0 = (i*i*17+31)%103;
+        CGFloat r = i%5 ? 1 : 1.8;
+        [[NSColor.whiteColor colorWithAlphaComponent:.32+.12*(i%5)] setFill];
+        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x,y0,r,r)] fill];
+    }
+    for (int j=0;j<4;j++) {
+        NSBezierPath *ridge = [NSBezierPath bezierPath];
+        [ridge moveToPoint:NSMakePoint(0,h)];
+        for (int i=0;i<=180;i++) {
+            CGFloat u = i/180., v = u*7+j*2.1;
+            CGFloat height = 70-13*j + 11*sin(1.4*v)+5*cos(3*v)+2*sin(7*v)+sin(17*v);
+            [ridge lineToPoint:NSMakePoint(w*u,h-height*(.58+1.7*fabs(u-.5)))];
+        }
+        [ridge lineToPoint:NSMakePoint(w,h)];
+        [ridge closePath];
+        const unsigned shades[] = {0x665c94,0x3e4073,0x27284f,0x15172f};
+        [rgb(shades[j]) setFill];
+        [ridge fill];
+    }
+}
+@end
+
+@interface MotionTile : NSButton
+@property uint32_t style;
+@end
+@implementation MotionTile
+- (BOOL)isFlipped { return YES; }
+- (void)drawRect:(NSRect)dirty {
+    (void)dirty;
+    BOOL selected = self.state == NSControlStateValueOn;
+    CGFloat mid = NSMidX(self.bounds);
+    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds,1,1) xRadius:12 yRadius:12];
+    [rgb(selected ? 0x222b4a : 0x212126) setFill];
+    [path fill];
+    [rgb(selected || self.highlighted ? 0x718fff : 0x37373e) setStroke];
+    path.lineWidth = selected ? 1.5 : .8;
+    [path stroke];
+    drawGlyph(self.style,1,475,false,NSMakePoint(mid,32),rgb(selected ? 0x96b4ff : 0xb0b1c6));
+    NSDictionary *attrs = @{NSFontAttributeName:[NSFont systemFontOfSize:13 weight:NSFontWeightMedium],
+        NSForegroundColorAttributeName:rgb(selected ? 0xe0e9ff : 0xc8c8d1)};
+    [self.title drawAtPoint:NSMakePoint(round(mid-[self.title sizeWithAttributes:attrs].width/2),59) withAttributes:attrs];
+    if (selected) {
+        [rgb(0x7292ff) setFill];
+        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(2*mid-24,10,14,14)] fill];
+        [@"✓" drawAtPoint:NSMakePoint(2*mid-21,10) withAttributes:@{NSFontAttributeName:[NSFont boldSystemFontOfSize:10],NSForegroundColorAttributeName:NSColor.whiteColor}];
+    }
+}
+@end
+
+@interface StyleRow : Flipped
+@end
+@implementation StyleRow
+- (void)resizeSubviewsWithOldSize:(NSSize)old {
+    (void)old;
+    CGFloat step = (NSWidth(self.bounds)+8)/3;
+    int i = 0;
+    for (NSView *tile in self.subviews) {
+        tile.frame = NSMakeRect(round(i*step),0,round((i+1)*step)-round(i*step)-8,86);
+        i++;
+    }
+}
+@end
+
+void mk_studio(SLICE(icon), SLICE(title), SLICE(note), uint32_t tone, uint32_t style) {
+    CGFloat w = NSWidth(panel.bounds)-40;
+    Skyline *sky = [[Skyline alloc] initWithFrame:NSMakeRect(20,y,w,152)];
+    sky.wantsLayer = YES;
+    sky.layer.cornerRadius = 14;
+    sky.layer.masksToBounds = YES;
+    sky.autoresizingMask = NSViewWidthSizable;
+    [panel addSubview:sky];
+    NSView *island = islandView(STR(icon),STR(title),STR(note),tone,style,32,182);
+    [island setFrameOrigin:NSMakePoint(round((w-NSWidth(island.frame))/2),0)];
+    island.autoresizingMask = NSViewMinXMargin | NSViewMaxXMargin;
+    [sky addSubview:island];
+    y += 152;
+}
+
+void mk_tile(SLICE(title), uint32_t style, bool selected, uint32_t action) {
+    if (!style) {
+        [card removeFromSuperview];
+        card = [[StyleRow alloc] initWithFrame:NSMakeRect(20,y,NSWidth(panel.bounds)-40,86)];
+        card.autoresizingMask = NSViewWidthSizable;
+        [panel addSubview:card];
+        y += 86;
+    }
+    MotionTile *tile = [[MotionTile alloc] initWithFrame:NSZeroRect];
+    tile.bordered = NO;
+    tile.title = STR(title);
+    tile.style = style;
+    tile.state = selected;
+    NSString *name = selected ? [tile.title stringByAppendingString:@", selected"] : tile.title;
+    bindAction(tile, action, name, true);
+    [card addSubview:tile];
+    [card resizeSubviewsWithOldSize:NSZeroSize];
 }

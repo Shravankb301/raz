@@ -12,11 +12,15 @@ Press the microphone key on your Mac to mute or unmute the default input. RAZ is
 
 **With Mute Guard off, RAZ controls only the macOS default input.** Calls can use a different device. The calling app's own mute button is independent. The download button follows the latest published release. Build from this checkout to try Guardian before publication.
 
-### A glance at the notch
+### Notch Studio
 
-![Simulated notch animation showing the unmuted and muted states](docs/guardian.gif)
+![Simulated Pulse, Orbit and Aurora animations showing unmuted, muted and Guard states](docs/guardian.gif)
 
-Choose **Overview → Preview** to see the current state without requesting a mute change. The click-through panel expands around the camera cutout, or floats at the top of a display without one. It respects Reduce Motion. The ribbon and pulses are generated graphics. RAZ never opens an audio stream.
+Open [Notch Studio](docs/studio.png) and choose **Pulse** for a row of bars, **Orbit** for three moving satellites or **Aurora** for a flowing ribbon. Choose **Preview** to see your current state without requesting a mute change. RAZ saves your style locally.
+
+For screen sharing, enable **Hide device name**. The overlay and its studio preview use “Default input” in place of personal device names. Names are still visible in the menu, Overview, Inputs and Black Box.
+
+The click-through panel expands around the camera cutout, or floats at the top of a display without one. It respects Reduce Motion. The ribbon and pulses are generated graphics. RAZ never opens an audio stream.
 
 ### Inputs and Mute Guard
 

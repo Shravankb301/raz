@@ -16,3 +16,6 @@ void mk_unregister(void);
 void restoreKeyboard(void);
 void createSettings(void);
 void snapshot(NSString *name);
+void drawGlyph(uint32_t style, uint32_t tone, uint32_t ms, bool reduced, NSPoint center, NSColor *ink);
+NSView *islandView(NSString *icon, NSString *title, NSString *note, uint32_t tone,
+                   uint32_t style, CGFloat top, CGFloat gap);

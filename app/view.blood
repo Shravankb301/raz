@@ -45,15 +45,33 @@ priv fn subtitle(app: App) -> str needs { Mac } {
     mic_name(app.input.id)
 }
 
-priv fn flash(app: App) needs { Mac } {
-    let note = if app.guard && !covered(app) {
+priv fn overlay_note(app: App) -> str {
+    if app.guard && !covered(app) {
         if !app.complete { "Input list unverified" }
         else if app.mics.is_empty() { "No inputs detected" }
         else { "${protected_count(app.mics)}/${app.mics.len()} muted · Audio may pass" }
     } else if !app.notice.is_empty() { "Change unconfirmed · Check inputs" }
     else if !app.guard && !can_toggle(app.input) { "Check Sound settings" }
-    else { subtitle(app) }
-    Mac.flash(emblem(app), headline(app), note, tone(app))
+    else if app.hide_name && !app.guard { "Default input" }
+    else if app.guard { guard_detail(app) }
+    else if find_mic(app.mics, app.input.id) is .Some(index) { app.mics[index].name.clone() }
+    else { "Default input" }
+}
+
+priv fn flash(app: App) needs { Mac } {
+    Mac.flash(emblem(app), headline(app), overlay_note(app), tone(app), app.style)
+}
+
+priv fn studio(app: App) needs { Mac } {
+    Mac.studio(emblem(app), headline(app), overlay_note(app), tone(app), app.style)
+    Mac.group("Motion style")
+    for style in [PULSE, ORBIT, AURORA] {
+        Mac.tile(style_name(style), style, style == app.style, 40 + style)
+    }
+    Mac.group("Display")
+    Mac.row("macbook", "Notch animation", "Show changes on your display", "", 26, toggle_style(app.notch), true)
+    Mac.row("eye.slash", "Hide device name", "Keep personal names out of the overlay", "", 29, toggle_style(app.hide_name), true)
+    Mac.row("play.circle", "Preview on screen", "Uses the current state without changing it", "Preview", 28, BUTTON, true)
 }
 
 priv fn general(app: App) needs { Mac } {
@@ -180,17 +198,20 @@ priv fn draw(app: App) needs { Mac } {
         12 => "Help & privacy"
         13 => "Inputs"
         14 => "Black Box"
+        15 => "Notch Studio"
         _ => "Overview"
     }
     Mac.begin(title)
     Mac.tab("square.grid.2x2", "Overview", 10, app.page == 10)
     Mac.tab("waveform", "Inputs", 13, app.page == 13)
     Mac.tab("clock.arrow.circlepath", "Black Box", 14, app.page == 14)
+    Mac.tab("sparkles", "Notch Studio", 15, app.page == 15)
     Mac.tab("keyboard", "Key setup", 11, app.page == 11)
     Mac.tab("questionmark.circle", "Help & privacy", 12, app.page == 12)
     match app.page {
         13 => devices(app)
         14 => timeline(app)
+        15 => studio(app)
         11 => keyboard(app)
         12 => help()
         _ => general(app)

@@ -12,16 +12,23 @@ void sendEventToBlood(uint32_t action, uint32_t value) {
     if (!quitting) mk_event(model, action, value);
 }
 
-static NSString *prefName(uint32_t i) { return i == 2 ? @"ShowNotch" : i ? @"DirectClick" : @"ShowText"; }
+static NSString *prefName(uint32_t i) { return i == 3 ? @"HideDeviceName" : i == 2 ? @"ShowNotch" : i ? @"DirectClick" : @"ShowText"; }
 uint64_t mk_clock(void) {
     return (uint64_t)(NSDate.date.timeIntervalSince1970 * 1000);
 }
 bool mk_pref(uint32_t i) {
     NSNumber *saved = preview ? nil : [NSUserDefaults.standardUserDefaults objectForKey:prefName(i)];
-    return saved ? saved.boolValue : i != 1;
+    return saved ? saved.boolValue : i == 0 || i == 2;
 }
 void mk_save(uint32_t i, bool value) {
     if (!preview && !readOnly) [NSUserDefaults.standardUserDefaults setBool:value forKey:prefName(i)];
+}
+uint32_t mk_style(void) {
+    NSInteger value = preview ? 0 : [NSUserDefaults.standardUserDefaults integerForKey:@"NotchStyle"];
+    return value >= 0 && value <= UINT32_MAX ? (uint32_t)value : 0;
+}
+void mk_save_style(uint32_t style) {
+    if (!preview && !readOnly) [NSUserDefaults.standardUserDefaults setInteger:style forKey:@"NotchStyle"];
 }
 void mk_open(uint32_t page) {
     NSString *link = page == 30 ? @"x-apple.systempreferences:com.apple.Sound-Settings.extension?input"
@@ -142,7 +149,8 @@ void mk_run(uint64_t handle, uint64_t mapping, bool mock) {
             previewValue = 1;
             sendEventToBlood(2, 0);
             snapshot(@"muted");
-            sendEventToBlood(28, 0);
+            sendEventToBlood(41, 0);
+            sendEventToBlood(40, 0);
             previewValue = -2;
             sendEventToBlood(2, 0);
             snapshot(@"unsupported");
@@ -167,6 +175,14 @@ void mk_run(uint64_t handle, uint64_t mapping, bool mock) {
             sendEventToBlood(27, 0);
             sendEventToBlood(14, 0);
             snapshot(@"cleared");
+            sendEventToBlood(15, 0);
+            snapshot(@"studio-pulse");
+            if (!readOnly) {
+                sendEventToBlood(41, 0);
+                snapshot(@"studio-orbit");
+                sendEventToBlood(42, 0);
+                snapshot(@"studio");
+            }
             return;
         }
         NS_VALID_UNTIL_END_OF_SCOPE Delegate *delegate = [Delegate new];

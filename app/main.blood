@@ -17,7 +17,12 @@ extern service Mac {
     fn kind(id: u32) -> u32 = "mk_kind"
     fn silence(id: u32) -> bool = "mk_silence"
     fn clock() -> u64 = "mk_clock"
-    fn flash(icon: [u8], title: [u8], note: [u8], tone: u32) = "mk_flash"
+    fn dismiss() = "mk_dismiss"
+    fn style() -> u32 = "mk_style"
+    fn save_style(style: u32) = "mk_save_style"
+    fn studio(icon: [u8], title: [u8], note: [u8], tone: u32, style: u32) = "mk_studio"
+    fn tile(label: [u8], style: u32, selected: bool, action: u32) = "mk_tile"
+    fn flash(icon: [u8], title: [u8], note: [u8], tone: u32, style: u32) = "mk_flash"
     fn hero(icon: [u8], title: [u8], note: [u8], tone: u32, button: [u8], action: u32) = "mk_hero"
     fn entry(time: u64, icon: [u8], title: [u8], detail: [u8]) = "mk_entry"
     fn recheck() = "mk_recheck"
@@ -44,6 +49,8 @@ priv struct App {
     complete: bool = false
     guard: bool = false
     notch: bool = true
+    style: u32 = PULSE
+    hide_name: bool = false
     journal: Journal = Journal {}
     key: Key = Key {}
     page: u32 = 10
@@ -54,7 +61,7 @@ priv struct App {
 
 priv fn safe_action(action: u32) -> bool {
     match action {
-        2 | 6 | 7 | 10 | 11 | 12 | 13 | 14 | 27 | 28 => true
+        2 | 6 | 7 | 10 | 11 | 12 | 13 | 14 | 15 | 27 | 28 => true
         _ => false
     }
 }
@@ -76,6 +83,8 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
             app.text = Mac.preference(0)
             app.direct = !app.read_only && Mac.preference(1)
             app.notch = Mac.preference(2)
+            app.hide_name = Mac.preference(3)
+            app.style = valid_style(Mac.style())
             scan = true
         }
         2 => scan = true
@@ -102,6 +111,7 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
             app.page = action
             scan = true
         }
+        15 => app.page = 15
         20 => {
             app.text = !app.text
             Mac.save(0, app.text)
@@ -135,6 +145,14 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
         }
         27 => app.journal = Journal {}
         28 => {}
+        29 => {
+            app.hide_name = !app.hide_name
+            Mac.save(3, app.hide_name)
+        }
+        40 | 41 | 42 => {
+            app.style = action - 40
+            Mac.save_style(app.style)
+        }
         30 | 31 => Mac.open(action)
         _ => return
     }
@@ -144,10 +162,15 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
         if !app.notice.is_empty() { log_event(mut app, "exclamationmark.triangle", "Action canceled or unconfirmed", "Check input state") }
     }
     if scan || request { reconcile(mut app, retry || request, request && !app.guard) }
-    if action == 28 || (app.notch && action != 1 &&
-        (before != app.input || request || action == 25 || action == 26 ||
-         (app.guard && (was_covered != covered(app) || retry || prior_total != app.mics.len() || prior_muted != protected_count(app.mics))))) {
+    let guard_change = app.guard && (was_covered != covered(app) || retry ||
+        prior_total != app.mics.len() || prior_muted != protected_count(app.mics))
+    let appearance = action == 26 || action == 29 || (action >= 40 && action <= 42)
+    let changed = before != app.input || request || action == 25 || guard_change || appearance
+    if action == 28 || (app.notch && action != 1 && changed) {
         flash(app)
+    } else if !app.notch && changed {
+        // An explicit preview must not linger with stale status or a hidden name.
+        Mac.dismiss()
     }
     draw(app)
 }

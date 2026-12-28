@@ -4,9 +4,43 @@
 extern void mk_motion(uint32_t ms, bool reduced, uint32_t tone, double *out, size_t count);
 extern uint32_t mk_duration(void);
 
+extern void mk_trace(uint32_t style, uint32_t line, uint32_t ms, bool reduced, double *xy, size_t count);
+void drawGlyph(uint32_t style, uint32_t tone, uint32_t ms, bool reduced, NSPoint center, NSColor *ink) {
+    CGFloat x = center.x, y = center.y;
+    if (!style) {
+        double f[13];
+        mk_motion(ms, reduced, tone, f, 13);
+        for (int i=0;i<10;i++) {
+            CGFloat height = f[i+3];
+            [[ink colorWithAlphaComponent:.6+.4*height/28.] setFill];
+            [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(x-22+i*4.6,y-height/2,2.7,height) xRadius:1.35 yRadius:1.35] fill];
+        }
+        return;
+    }
+    BOOL orbit = style == 1;
+    for (unsigned j=0; j<(orbit ? 3u : 11u); j++) {
+        double xy[130];
+        mk_trace(style, j, ms, reduced, xy, 130);
+        NSBezierPath *path = [NSBezierPath bezierPath];
+        [path moveToPoint:NSMakePoint(x+xy[0],y+xy[1])];
+        for (int i=2;i<130;i+=2) [path lineToPoint:NSMakePoint(x+xy[i],y+xy[i+1])];
+        path.lineWidth = orbit ? 1.15 : .9;
+        [[ink colorWithAlphaComponent:orbit ? .78 : .28+.065*j] setStroke];
+        [path stroke];
+        if (orbit) {
+            [ink setFill];
+            [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x+xy[0]-2,y+xy[1]-2,4,4)] fill];
+        }
+    }
+    if (orbit) {
+        [ink setFill];
+        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x-2.5,y-2.5,5,5)] fill];
+    }
+}
+
 @interface Island : NSView
 @property CGFloat inset, cutout;
-@property uint32_t ms, tone;
+@property uint32_t ms, tone, style;
 @property BOOL reduced;
 @property (copy) NSString *headline, *detail;
 @property NSImage *icon;
@@ -87,11 +121,7 @@ static void textLine(NSString *line, NSRect frame, CGFloat size, CGFloat weight,
                  fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:f[1] respectFlipped:YES hints:nil];
     textLine(self.headline,NSMakeRect(l+63,cy-19,215,21),15,NSFontWeightSemibold,ink);
     textLine(self.detail,NSMakeRect(l+63,cy+2,227,18),11.5,NSFontWeightMedium,rgb(0xd2d2db));
-    for (int i=0;i<10;i++) {
-        CGFloat height = f[i+3];
-        [[ink colorWithAlphaComponent:.6+.4*height/28.] setFill];
-        [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(r-63+i*4.6,cy-height/2,2.7,height) xRadius:1.35 yRadius:1.35] fill];
-    }
+    drawGlyph(self.style, self.tone, self.ms, self.reduced, NSMakePoint(r-41,cy), ink);
     [NSGraphicsContext restoreGraphicsState];
     [[ink colorWithAlphaComponent:.38*f[1]] setStroke];
     shell.lineWidth = .85;
@@ -138,7 +168,32 @@ static void animate(Island *view, CFTimeInterval start, uint64_t stamp) {
     [NSRunLoop.mainRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
 }
 
-void mk_flash(SLICE(icon), SLICE(title), SLICE(note), uint32_t tone) {
+NSView *islandView(NSString *icon, NSString *title, NSString *note, uint32_t tone,
+                   uint32_t style, CGFloat top, CGFloat gap) {
+    Island *view = [[Island alloc] initWithFrame:NSMakeRect(0,0,424,top+100)];
+    view.inset = top;
+    view.cutout = gap > 0 && gap < 310 ? gap : 190;
+    view.tone = tone;
+    view.style = style;
+    view.ms = 475;
+    view.headline = title;
+    view.detail = note;
+    view.reduced = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+    NSImageSymbolConfiguration *config = [NSImageSymbolConfiguration configurationWithPointSize:17 weight:NSFontWeightSemibold];
+    config = [config configurationByApplyingConfiguration:[NSImageSymbolConfiguration configurationWithPaletteColors:@[rgb(mk_accent(tone))]]];
+    view.icon = [[NSImage imageWithSystemSymbolName:icon accessibilityDescription:nil] imageWithSymbolConfiguration:config];
+    return view;
+}
+
+void mk_dismiss(void) {
+    ++sequence;
+    [timer invalidate];
+    timer = nil;
+    [hud orderOut:nil];
+    hud = nil;
+}
+
+void mk_flash(SLICE(icon), SLICE(title), SLICE(note), uint32_t tone, uint32_t style) {
     NSScreen *screen = NSScreen.mainScreen ?: NSScreen.screens.firstObject;
     for (NSScreen *s in NSScreen.screens) {
         if (s.safeAreaInsets.top > 0) { screen = s; break; }
@@ -147,35 +202,32 @@ void mk_flash(SLICE(icon), SLICE(title), SLICE(note), uint32_t tone) {
     CGFloat top = preview ? 36 : screen.safeAreaInsets.top;
     CGFloat gap = preview ? 182 : NSWidth(screen.frame)-NSWidth(screen.auxiliaryTopLeftArea)-NSWidth(screen.auxiliaryTopRightArea);
     CGFloat w = 424, h = top+100;
-    Island *view = [[Island alloc] initWithFrame:NSMakeRect(0,0,w,h)];
-    view.inset = top;
-    view.cutout = gap > 0 && gap < 310 ? gap : 190;
-    view.tone = tone;
-    view.headline = STR(title);
-    view.detail = STR(note);
-    view.reduced = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
-    NSImageSymbolConfiguration *config = [NSImageSymbolConfiguration configurationWithPointSize:17 weight:NSFontWeightSemibold];
-    config = [config configurationByApplyingConfiguration:[NSImageSymbolConfiguration configurationWithPaletteColors:@[rgb(mk_accent(tone))]]];
-    view.icon = [[NSImage imageWithSystemSymbolName:STR(icon) accessibilityDescription:nil] imageWithSymbolConfiguration:config];
+    Island *view = (Island *)islandView(STR(icon),STR(title),STR(note),tone,style,top,gap);
     if (preview) {
-        if (tone <= 1 && [NSProcessInfo.processInfo.arguments containsObject:@"--frames"]) {
+        BOOL showcase = (!style && tone == 1) || (style == 1 && tone == 0) || (style == 2 && tone == 3);
+        if (showcase && [NSProcessInfo.processInfo.arguments containsObject:@"--frames"]) {
             // Exercise the actual motion curve and drawing code offscreen.
             view.reduced = NO;
             for (uint32_t ms=0; ms<mk_duration(); ms+=40) @autoreleasepool {
                 view.ms = ms;
                 view.needsDisplay = YES;
-                saveView(view,[NSString stringWithFormat:@"frame-%u-%04u",tone,ms]);
+                saveView(view,[NSString stringWithFormat:@"frame-%u-%04u",style,ms]);
             }
         }
         view.ms = 475;
+        view.needsDisplay = YES;
+        if (style) {
+            saveView(view,[NSString stringWithFormat:@"style-%u",style]);
+            return;
+        }
         saveView(view,[NSString stringWithFormat:@"notch-%u",tone]);
         view.inset = 0;
         view.needsDisplay = YES;
         saveView(view,[NSString stringWithFormat:@"island-%u",tone]);
         return;
     }
-    [timer invalidate];
-    [hud orderOut:nil];
+    view.ms = 0;
+    mk_dismiss();
     NSRect rect = NSMakeRect(round(NSMidX(screen.frame)-w/2),NSMaxY(screen.frame)-h,w,h);
     hud = [[OverlayPanel alloc] initWithContentRect:rect styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
                                       backing:NSBackingStoreBuffered defer:NO];
@@ -190,5 +242,5 @@ void mk_flash(SLICE(icon), SLICE(title), SLICE(note), uint32_t tone) {
     hud.animationBehavior = NSWindowAnimationBehaviorNone;
     hud.contentView = view;
     [hud orderFrontRegardless];
-    animate(view, CACurrentMediaTime(), ++sequence);
+    animate(view, CACurrentMediaTime(), sequence);
 }

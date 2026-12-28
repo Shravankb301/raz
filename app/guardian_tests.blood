@@ -179,3 +179,38 @@ test "every ribbon fits the card and every warning has a distinct color" {
         if tone != 2 { assert accent(tone) != accent(2) }
     }
 }
+
+test "overlay privacy hides names while preserving state and warnings" {
+    let app = App { input: classify(4, 0, 4), complete: true }
+    app.mics.push(Mic { input: app.input, name: "Personal headset", kind: 2 })
+    assert overlay_note(app) == "Personal headset"
+    app.hide_name = true
+    for style in [PULSE, ORBIT, AURORA] {
+        app.style = style
+        assert headline(app) == "Unmuted" && tone(app) == 1
+        assert overlay_note(app) == "Default input"
+    }
+    app.guard = true
+    assert overlay_note(app).contains("Audio may pass")
+    app.complete = false
+    assert overlay_note(app) == "Input list unverified"
+    assert valid_style(std.u32.MAX) == PULSE
+}
+
+test "motion paths fit the overlay and are still under Reduce Motion" {
+    let a = Vec.filled<f64>(130, 0.0)
+    let b = Vec.filled<f64>(130, 0.0)
+    for style in [ORBIT, AURORA] {
+        let lines: u32 = if style == ORBIT { 3 } else { 11 }
+        for line in 0..lines {
+            trace(style, line, 155, true, mut a)
+            trace(style, line, 650, true, mut b)
+            assert a == b
+            trace(style, line, 475, false, mut a)
+            assert a != b
+            for component in a { assert component >= -23.0 && component <= 23.0 }
+            trace(style, line, 920, false, mut a)
+            assert a == b
+        }
+    }
+}

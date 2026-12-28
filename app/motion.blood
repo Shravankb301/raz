@@ -63,3 +63,49 @@ pub fn accent(tone: u32) -> u32 {
         _ => 0xffbd68
     }
 }
+
+priv const PULSE: u32 = 0
+priv const ORBIT: u32 = 1
+priv const AURORA: u32 = 2
+
+priv fn valid_style(saved: u32) -> u32 {
+    if saved <= AURORA { saved } else { PULSE }
+}
+
+priv fn style_name(style: u32) -> str {
+    match style {
+        1 => "Orbit"
+        2 => "Aurora"
+        _ => "Pulse"
+    }
+}
+
+// Render the same paths in the style picker, desktop preview and real HUD.
+// Coordinates are in points around the center of a 48 x 40 canvas.
+@export("mk_trace")
+pub fn trace(style: u32, line: u32, ms: u32, reduced: bool, mut xy: [f64]) {
+    let n = xy.len()/2
+    if n < 2 { return }
+    let t = if reduced { 1.0 } else { ease((ms.to_f64()-110.0)/790.0) }
+    let k = line.to_f64()
+    if style == ORBIT {
+        let rotation = k*1.047197551 - 0.4 + 0.9*t
+        let c = rotation.cos()
+        let s = rotation.sin()
+        for i in 0..n {
+            let angle = 6.283185307 * (i.to_f64()/(n-1).to_f64() + t*0.75 + k*0.18)
+            let x = 19.0*angle.cos()
+            let y = 7.0*angle.sin()
+            xy[2*i] = x*c - y*s
+            xy[2*i+1] = x*s + y*c
+        }
+    } else {
+        for i in 0..n {
+            let u = i.to_f64()/(n-1).to_f64()
+            let envelope = (u*3.141592654).sin()
+            let phase = u*7.0 - t*5.5 + k*0.23
+            xy[2*i] = (u-0.5)*46.0
+            xy[2*i+1] = envelope*(11.0*phase.sin() + (k-5.0)*1.35)
+        }
+    }
+}

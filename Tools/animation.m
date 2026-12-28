@@ -5,20 +5,25 @@
 int main(void) {
     @autoreleasepool {
         NSURL *file = [NSURL fileURLWithPath:@"guardian.gif"];
-        CGImageDestinationRef out = CGImageDestinationCreateWithURL((__bridge CFURLRef)file, CFSTR("com.compuserve.gif"),88,NULL);
+        CGImageDestinationRef out = CGImageDestinationCreateWithURL((__bridge CFURLRef)file, CFSTR("com.compuserve.gif"),90,NULL);
         if (!out) return 1;
         CGImageDestinationSetProperties(out, (__bridge CFDictionaryRef)@{
             (id)kCGImagePropertyGIFDictionary:@{(id)kCGImagePropertyGIFLoopCount:@0}
         });
-        for (int tone=1; tone>=0; tone--) {
+        for (int style=0; style<3; style++) {
             for (int ms=0; ms<1750; ms+=40) @autoreleasepool {
-                NSString *path = [NSString stringWithFormat:@"frame-%d-%04d.png",tone,ms];
+                // Coalesce the static hold into one 600 ms frame.
+                if (ms > 920 && ms < 1520) continue;
+                NSString *path = [NSString stringWithFormat:@"frame-%d-%04d.png",style,ms];
                 NSImage *image = [[NSImage alloc] initWithContentsOfFile:path];
                 if (!image) abort();
                 NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
-                    pixelsWide:848 pixelsHigh:272 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
+                    pixelsWide:636 pixelsHigh:204 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
                     isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
                 NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+                NSAffineTransform *scale = [NSAffineTransform transform];
+                [scale scaleBy:.75];
+                [scale concat];
                 NSRect area = NSMakeRect(0,0,848,272);
                 NSGradient *bg = [[NSGradient alloc] initWithStartingColor:[NSColor colorWithSRGBRed:.095 green:.13 blue:.27 alpha:1]
                     endingColor:[NSColor colorWithSRGBRed:.32 green:.38 blue:.65 alpha:1]];
@@ -30,7 +35,7 @@ int main(void) {
                 [image drawInRect:area];
                 NSGraphicsContext.currentContext = nil;
                 CGImageDestinationAddImage(out,rep.CGImage,(__bridge CFDictionaryRef)@{
-                    (id)kCGImagePropertyGIFDictionary:@{(id)kCGImagePropertyGIFDelayTime:ms==1720 ? @.24 : @.04}
+                    (id)kCGImagePropertyGIFDictionary:@{(id)kCGImagePropertyGIFDelayTime:ms==920 ? @.60 : ms==1720 ? @.24 : @.04}
                 });
             }
         }
