@@ -4,10 +4,11 @@ Package {
     toolchain: "0.0.25"
     caps: [.Env, .Process, .Stdio]
     test_caps: [.Fs]
+    test_deps: [Dep { name: "verify", source: .Blood }]
     ffi: .Some { value: Ffi {
         symbols: ["mk_*", "stopAudio"]
         macos: Link {
-            c_sources: ["mac/platform.m", "mac/audio.m", "mac/key.m", "mac/views.m"]
+            c_sources: ["mac/platform.m", "mac/audio.m", "mac/key.m", "mac/views.m", "mac/notch.m"]
             c_flags: ["-fobjc-arc"]
             frameworks: ["AppKit", "CoreAudio", "Carbon", "QuartzCore"]
         }

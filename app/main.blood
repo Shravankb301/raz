@@ -9,6 +9,17 @@ extern service Mac {
     fn device() -> u32 = "mk_device"
     fn read(id: u32) -> i32 = "mk_read"
     fn write(id: u32, value: u32) -> bool = "mk_write"
+    fn epoch(id: u32) -> u64 = "mk_epoch"
+    fn scan() -> u32 = "mk_scan"
+    fn complete() -> bool = "mk_complete"
+    fn at(index: u32) -> u32 = "mk_at"
+    fn label(id: u32, mut buffer: [u8]) -> u64 = "mk_label"
+    fn kind(id: u32) -> u32 = "mk_kind"
+    fn silence(id: u32) -> bool = "mk_silence"
+    fn clock() -> u64 = "mk_clock"
+    fn flash(icon: [u8], title: [u8], note: [u8], tone: u32) = "mk_flash"
+    fn hero(icon: [u8], title: [u8], note: [u8], tone: u32, button: [u8], action: u32) = "mk_hero"
+    fn entry(time: u64, icon: [u8], title: [u8], detail: [u8]) = "mk_entry"
     fn recheck() = "mk_recheck"
     fn register(standard: bool) -> bool = "mk_register"
     fn unregister() = "mk_unregister"
@@ -16,7 +27,7 @@ extern service Mac {
     fn preference(index: u32) -> bool = "mk_pref"
     fn save(index: u32, value: bool) = "mk_save"
     fn open(page: u32) = "mk_open"
-    fn status(icon: [u8], title: [u8], detail: [u8], action: [u8], text: bool, direct: bool) = "mk_status"
+    fn status(name: [u8], icon: [u8], title: [u8], detail: [u8], action: [u8], text: bool, direct: bool) = "mk_status"
     fn visible() -> bool = "mk_visible"
     fn begin(title: [u8]) = "mk_begin"
     fn tab(icon: [u8], title: [u8], action: u32, selected: bool) = "mk_tab"
@@ -28,6 +39,12 @@ extern service Mac {
 priv struct App {
     read_only: bool = false
     input: Input = Input {}
+    last_default: u32 = 0
+    mics: Vec<Mic> = []
+    complete: bool = false
+    guard: bool = false
+    notch: bool = true
+    journal: Journal = Journal {}
     key: Key = Key {}
     page: u32 = 10
     text: bool = true
@@ -37,41 +54,53 @@ priv struct App {
 
 priv fn safe_action(action: u32) -> bool {
     match action {
-        2 | 6 | 7 | 10 | 11 | 12 => true
+        2 | 6 | 7 | 10 | 11 | 12 | 13 | 14 | 27 | 28 => true
         _ => false
     }
 }
 
 // NSMenu and view controls share the same action IDs. Events 1–7 originate
 // in the native lifecycle, hotkey and Core Audio callbacks.
-priv fn update(mut app: App, action: u32, value: u32) needs { Mac } {
+priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
     if app.read_only && !safe_action(action) { return }
+    let before = app.input
+    let was_covered = covered(app)
+    let prior_total = app.mics.len()
+    let prior_muted = protected_count(app.mics)
+    let request = action == 3
+    let scan = false
+    let retry = false
     match action {
         1 => {
             app.read_only = value != 0
             app.text = Mac.preference(0)
             app.direct = !app.read_only && Mac.preference(1)
-            refresh(mut app)
+            app.notch = Mac.preference(2)
+            scan = true
         }
-        2 => refresh(mut app)
-        3 => toggle_mic(mut app)
+        2 => scan = true
+        3 => {}
         4 => {
-            if press_at(mut app.key, value != 0, std.perf.now_ns()) { toggle_mic(mut app) }
-            else if value == 0 { return }
+            request = press_at(mut app.key, value != 0, std.perf.now_ns())
+            if !request && value == 0 { return }
+            if request { log_event(mut app, "keyboard", "Microphone key", "Accepted press") }
         }
         5 => mapping_result(mut app.key, value)
         6 => {
             app.key.held = false
             if app.key.phase is .Active { app.key.phase = .Testing }
-            refresh(mut app)
+            log_event(mut app, "sunrise", "Session resumed", "Checking connected inputs")
+            scan = true
+            retry = true
         }
         7 => {
             app.notice = ""
-            refresh(mut app)
+            retry = true
+            scan = true
         }
-        10 | 11 | 12 => {
+        10 | 11 | 12 | 13 | 14 => {
             app.page = action
-            refresh(mut app)
+            scan = true
         }
         20 => {
             app.text = !app.text
@@ -92,8 +121,33 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac } {
             if app.key.phase is .Detected { app.key.phase = .Active }
             else if app.key.phase is .Active { app.key.phase = .Detected }
         }
+        25 => {
+            app.guard = !app.guard
+            app.notice = ""
+            log_event(mut app, "shield", if app.guard { "Mute Guard enabled" } else { "Mute Guard off" },
+                if app.guard { "Checking all inputs" } else { "Input states left unchanged" })
+            retry = true
+            scan = true
+        }
+        26 => {
+            app.notch = !app.notch
+            Mac.save(2, app.notch)
+        }
+        27 => app.journal = Journal {}
+        28 => {}
         30 | 31 => Mac.open(action)
         _ => return
+    }
+    if request && !app.guard {
+        log_event(mut app, "mic", "Toggle requested", mic_name(before.id))
+        toggle_mic(mut app)
+        if !app.notice.is_empty() { log_event(mut app, "exclamationmark.triangle", "Action canceled or unconfirmed", "Check input state") }
+    }
+    if scan || request { reconcile(mut app, retry || request, request && !app.guard) }
+    if action == 28 || (app.notch && action != 1 &&
+        (before != app.input || request || action == 25 || action == 26 ||
+         (app.guard && (was_covered != covered(app) || retry || prior_total != app.mics.len() || prior_muted != protected_count(app.mics))))) {
+        flash(app)
     }
     draw(app)
 }
@@ -101,7 +155,7 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac } {
 @export("mk_event")
 pub fn event(handle: u64, action: u32, value: u32) {
     let .Some(app) = std.hot.try_box_take<App>(handle) else { return }
-    provide { Mac } { update(mut app, action, value) }
+    provide { Mac, DeviceSilence } { update(mut app, action, value) }
     std.hot.box_put<App>(handle, move app)
 }
 
@@ -111,11 +165,16 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     defer std.hot.box_drop<Vec<str>>(mapping)
     provide { Mac } {
         if arg == "--inspect" {
+            let count = Mac.scan()
+            let watched: u32 = 0
+            for i in 0..count {
+                if can_toggle(observe(Mac.at(i))) { watched += 1 }
+            }
             let input = sample()
             Mac.stop_audio()
             let result = Mac.inspect(mapping)
             let table = if result == 0 { "recognized" } else { "unrecognized" }
-            std.sys.Stdio.eprintln("Read-only check • input ${describe(input.state)} • keyboard table $table")
+            std.sys.Stdio.eprintln("Read-only check • $watched of $count inputs controllable • default ${describe(input.state)} • keyboard table $table")
             return result.to_u8()
         }
         let handle = std.hot.box_new(App {})

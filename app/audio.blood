@@ -2,12 +2,13 @@ namespace raz
 
 // Only a live default device with a writable, monitored main input mute
 // control qualifies. Gain, process mute and a single channel prove too little.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Hash, Show)
 priv enum State { Unknown, Missing, Unsupported, Unmuted, Muted }
 
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Hash, Show)
 priv struct Input {
     id: u32 = 0
+    epoch: u64 = 0
     state: State = .Unknown
 }
 
@@ -34,7 +35,7 @@ priv fn target(shown: Input, fresh: Input) -> Option<u32> {
 }
 
 priv fn confirmed(before: Input, ok: bool, after: Input) -> bool {
-    if !ok || before.id != after.id { return false }
+    if !ok || before.id != after.id || before.epoch != after.epoch { return false }
     match target(before, before) {
         .Some(1) => after.state is .Muted
         .Some(0) => after.state is .Unmuted
@@ -70,21 +71,26 @@ priv fn guidance(state: State) -> str {
     }
 }
 
-priv fn sample() -> Input needs { Mac } {
-    let id = Mac.device()
-    let raw = Mac.read(id)
-    classify(id, raw, Mac.device())
+priv fn observe(id: u32) -> Input needs { Mac } {
+    let input = classify(id, Mac.read(id), id)
+    input.epoch = Mac.epoch(id)
+    input
 }
 
-priv fn refresh(mut app: App) needs { Mac } {
-    let input = sample()
-    if input != app.input { app.notice = "" }
-    app.input = input
+priv fn sample() -> Input needs { Mac } {
+    let id = Mac.device()
+    let input = observe(id)
+    if id == Mac.device() { input } else { Input {} }
+}
+
+priv fn toggle_target(shown: Input, fresh: Input, guarded: bool, read_only: bool) -> Option<u32> {
+    if guarded || read_only { return .None }
+    target(shown, fresh)
 }
 
 priv fn toggle_mic(mut app: App) needs { Mac } {
     let before = sample()
-    let .Some(value) = target(app.input, before) else {
+    let .Some(value) = toggle_target(app.input, before, app.guard, app.read_only) else {
         app.input = before
         app.notice = "Input changed or unavailable. Check before retrying."
         return
@@ -99,7 +105,7 @@ priv fn finish_change(mut app: App, before: Input, ok: bool, after: Input) {
     app.input = after
     app.notice = ""
     if !confirmed(before, ok, after) {
-        if after.id != before.id {
+        if after.id != before.id || after.epoch != before.epoch {
             app.notice = "Input switched. Check the new device."
         } else {
             app.notice = "Change unconfirmed. Check Sound before retrying."

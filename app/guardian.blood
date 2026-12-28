@@ -1,0 +1,186 @@
+namespace raz
+
+// The guard's write capability deliberately has no inverse operation.
+priv service Silence {
+    fn mute(id: u32) -> bool
+    fn check(id: u32) -> Input
+}
+priv layer DeviceSilence: Silence needs { Mac } {
+    fn mute(id: u32) -> bool { Mac.silence(id) }
+    fn check(id: u32) -> Input { observe(id) }
+}
+
+priv struct Mic {
+    input: Input
+    name: str
+    kind: u32
+    attempted: Option<u64> = .None
+}
+
+priv struct Entry {
+    time: u64
+    icon: str
+    title: str
+    detail: str
+}
+
+priv const HISTORY: u64 = 48
+priv struct Journal {
+    events: Vec<Entry> = []
+    next: u64 = 0
+}
+
+priv fn append(mut journal: Journal, move entry: Entry) {
+    if journal.events.len() < HISTORY { journal.events.push(move entry) }
+    else { journal.events[journal.next] = move entry }
+    journal.next = (journal.next + 1) % HISTORY
+}
+
+priv fn newest(journal: Journal, offset: u64) -> u64 {
+    (journal.next + HISTORY - 1 - offset) % HISTORY
+}
+
+priv fn log_event(mut app: App, icon: str, title: str, detail: str) needs { Mac } {
+    append(mut app.journal, Entry {
+        time: Mac.clock(), icon: icon.clone(), title: title.clone(), detail: detail.clone()
+    })
+}
+
+priv fn mic_name(id: u32) -> str needs { Mac } {
+    if id == 0 { return "No input selected" }
+    if id == std.u32.MAX { return "Unknown input" }
+    let buffer = Vec.filled<u8>(512, 0)
+    let size = Mac.label(id, mut buffer)
+    if size == 0 || size > buffer.len() { return "Input $id" }
+    std.text.from_utf8(buffer.slice(0, size)) ?? "Input $id"
+}
+
+priv fn find_mic(inputs: Vec<Mic>, id: u32) -> Option<u64> {
+    for i in 0..inputs.len() {
+        if inputs[i].input.id == id { return .Some(i) }
+    }
+    .None
+}
+
+// A failed or ignored write gets one read-only recheck. Do not fight
+// another mixer indefinitely. Manual retry bypasses the cooldown.
+priv fn should_guard(enabled: bool, retry: bool, fresh: Input, previous: State,
+                     last: Option<u64>, now: u64) -> bool {
+    if !enabled || !can_toggle(fresh) || !(fresh.state is .Unmuted) { return false }
+    if retry || last.is_none() { return true }
+    if previous is .Unmuted { return false }
+    if last is .Some(t) { return now >= t && now - t >= 1000000000 }
+    false
+}
+
+priv fn silence_checked(before: Input) -> State needs { Silence } {
+    if !can_toggle(before) || !(before.state is .Unmuted) { return before.state }
+    let ok = Silence.mute(before.id)
+    let after = Silence.check(before.id)
+    if before.epoch != after.epoch || before.id != after.id { return .Unknown }
+    if confirmed(before, ok, after) { return .Muted }
+    if after.state is .Muted { return .Unknown }
+    after.state
+}
+
+priv fn protected_count(mics: Vec<Mic>) -> u64 {
+    let count: u64 = 0
+    for mic in mics {
+        if mic.input.state is .Muted { count += 1 }
+    }
+    count
+}
+
+priv fn covered(app: App) -> bool {
+    if !app.complete || !(app.input.state is .Muted) { return false }
+    let .Some(index) = find_mic(app.mics, app.input.id) else { return false }
+    app.mics[index].input == app.input && protected_count(app.mics) == app.mics.len()
+}
+
+priv fn guard_title(app: App) -> str {
+    if covered(app) { return "Inputs muted" }
+    "Check inputs"
+}
+
+priv fn guard_detail(app: App) -> str {
+    let count = protected_count(app.mics)
+    let total = app.mics.len()
+    if !app.complete { return "Input list unverified. Audio may pass." }
+    if total == 0 { return "No inputs detected. Waiting for a device." }
+    if covered(app) { return "$count of $total inputs report mute on." }
+    "$count of $total inputs report mute on. Audio may pass."
+}
+
+// Preserve failed default writes until a separate readback arrives.
+// Only the default is ever eligible for a two-way toggle.
+priv fn reconcile(mut app: App, retry: bool, keep_default: bool) needs { Mac, Silence } {
+    let count = Mac.scan()
+    let current = Mac.device()
+    let next: Vec<Mic> = []
+    let now = std.perf.now_ns()
+    let recheck = false
+    let chosen = Input { id: current, state: if current == 0 { .Missing } else { .Unknown } }
+    let complete = Mac.complete() && current != std.u32.MAX
+    for i in 0..count {
+        let id = Mac.at(i)
+        if id == 0 || id == std.u32.MAX || find_mic(next, id).is_some() {
+            complete = false
+            continue
+        }
+        let input = if keep_default && id == current && app.input.id == current {
+            app.input
+        } else { observe(id) }
+        let name = mic_name(id)
+        let previous: State = .Missing
+        let last: Option<u64> = .None
+        if find_mic(app.mics, id) is .Some(index) && app.mics[index].input.epoch == input.epoch {
+            previous = app.mics[index].input.state
+            last = app.mics[index].attempted
+        }
+        if previous != input.state {
+            let title = if previous is .Missing { "Input connected" } else { describe(input.state) }
+            let note = if previous is .Missing { "$name · ${describe(input.state)}" } else { name.clone() }
+            log_event(mut app, symbol(input.state), title, note)
+        }
+        if should_guard(app.guard && !app.read_only, retry, input, previous, last, now) {
+            last = .Some(now)
+            input.state = silence_checked(input)
+            if input.state is .Muted {
+                log_event(mut app, "checkmark.shield", "Guard muted input", name)
+            } else {
+                recheck = true
+                log_event(mut app, "exclamationmark.triangle", "Mute unconfirmed", name)
+            }
+        }
+        if id == current { chosen = input }
+        next.push(Mic { input, name: move name, kind: Mac.kind(id), attempted: last })
+    }
+    for mic in app.mics {
+        if find_mic(next, mic.input.id).is_none() {
+            log_removed(mut app.journal, mic.name, complete)
+        }
+    }
+    if current != 0 && find_mic(next, current).is_none() {
+        complete = false
+        chosen = sample()
+    }
+    if Mac.device() != current {
+        chosen = Input {}
+        complete = false
+        if app.complete { recheck = true }
+    }
+    if chosen.id != app.last_default {
+        log_event(mut app, "arrow.left.arrow.right", "Default input changed", mic_name(chosen.id))
+        app.last_default = chosen.id
+    }
+    if chosen != app.input { app.notice = "" }
+    app.input = chosen
+    app.mics = move next
+    app.complete = complete
+    if recheck { Mac.recheck() }
+}
+
+priv fn log_removed(mut journal: Journal, name: str, complete: bool) needs { Mac } {
+    append(mut journal, Entry { time: Mac.clock(), icon: "minus.circle",
+        title: if complete { "Input disconnected" } else { "Input unavailable" }, detail: name.clone() })
+}

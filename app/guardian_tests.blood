@@ -1,0 +1,181 @@
+namespace raz
+
+priv layer Rejected: Silence {
+    fn mute(_id: u32) -> bool { false }
+    fn check(id: u32) -> Input { classify(id, 1, id) }
+}
+priv layer NoEffect: Silence {
+    fn mute(_id: u32) -> bool { true }
+    fn check(id: u32) -> Input { classify(id, 0, id) }
+}
+priv layer ConfirmedMute: Silence {
+    fn mute(id: u32) -> bool { id == 8 }
+    fn check(id: u32) -> Input { classify(id, if id == 8 { 1 } else { -1 }, id) }
+}
+
+test "guard requires successful write and affirmative readback" {
+    let input = classify(8, 0, 8)
+    provide { Rejected } { assert silence_checked(input) is .Unknown }
+    provide { NoEffect } { assert silence_checked(input) is .Unmuted }
+    provide { ConfirmedMute } {
+        assert silence_checked(input) is .Muted
+        assert silence_checked(classify(7, 0, 7)) is .Unknown
+        assert silence_checked(classify(8, -2, 8)) is .Unsupported
+    }
+}
+
+test "guard reacts to arrivals and external changes without hammering drivers" {
+    let input = classify(8, 0, 8)
+    assert should_guard(true, false, input, .Missing, .None, 0)
+    assert !should_guard(false, true, input, .Missing, .None, 0)
+    assert !should_guard(true, false, input, .Unmuted, .Some(0), 2000000000)
+    assert !should_guard(true, false, input, .Muted, .Some(0), 500000000)
+    assert should_guard(true, false, input, .Muted, .Some(0), 1000000000)
+    assert should_guard(true, true, input, .Unmuted, .Some(0), 1)
+    for raw in [-2i32, -1, 1, 2] {
+        assert !should_guard(true, true, classify(8, raw, 8), .Missing, .None, 0)
+    }
+}
+
+test "aggregate shield requires a complete nonempty inventory with every input muted" {
+    let app = App { input: classify(8, 1, 8), guard: true, complete: true }
+    assert !covered(app)
+    app.mics.push(Mic { input: app.input, name: "Built-in", kind: 1 })
+    app.mics.push(Mic { input: classify(9, 1, 9), name: "USB", kind: 3 })
+    assert covered(app) && tone(app) == 3
+    app.complete = false
+    assert !covered(app)
+    app.complete = true
+    for state in [State.Unmuted, State.Unknown, State.Missing, State.Unsupported] {
+        app.mics[1].input.state = state
+        assert !covered(app)
+        assert headline(app) == "Check inputs" && tone(app) == 2
+    }
+}
+
+test "Black Box is bounded and newest first across wrap and clear" {
+    let journal = Journal {}
+    for n in 0..(HISTORY*3+5) {
+        append(mut journal, Entry { time: n, icon: "", title: "Test", detail: "$n" })
+    }
+    assert journal.events.len() == HISTORY
+    for n in 0..HISTORY {
+        assert journal.events[newest(journal, n)].time == HISTORY*3+4-n
+    }
+    journal = Journal {}
+    assert journal.next == 0 && journal.events.is_empty()
+}
+
+test "motion respects reduced motion, settles, and retracts" {
+    let frame = Vec.filled<f64>(13, 0.0)
+    for ms in 0..duration() {
+        motion(ms, false, 1, mut frame)
+        assert frame[0] >= 0.0 && frame[0] <= 1.066
+        assert frame[1] >= 0.0 && frame[1] <= 1.0
+        motion(ms, true, 0, mut frame)
+        assert frame[0] == 1.0 && frame[2] == 0.0 && frame[7] == 2.5
+    }
+    assert openness(0) == 0.0 && openness(900) == 1.0 && openness(duration()) == 0.0
+}
+
+// Finite model using the production decision functions. The driver may
+// change between display, request and response. No Core Audio dependency.
+@derive(Copy, Eq, Hash)
+priv struct Scenario {
+    shown: Input = Input {}
+    live: Input = Input {}
+    pending: Input = Input {}
+    guarded: bool = false
+    fault: bool = false
+}
+@derive(Copy, Eq, Hash)
+priv enum Move { Plug, Switch, Mute, Open, Unsupported, Fail, Disconnect, Refresh, Guard, Toggle, Ack, Reject }
+
+@derive(Copy)
+priv struct Controller { read_only: bool }
+
+impl verify.Model<Scenario, Move> for Controller {
+    fn init(_m: Self, mut out: Vec<Scenario>) { out.push(Scenario {}) }
+    fn actions(_m: Self, _s: Scenario, mut out: Vec<Move>) {
+        for action in [Move.Plug, Move.Switch, Move.Mute, Move.Open, Move.Unsupported,
+                       Move.Fail, Move.Disconnect, Move.Refresh, Move.Guard, Move.Toggle, Move.Ack, Move.Reject] {
+            out.push(action)
+        }
+    }
+    fn step(m: Self, s: Scenario, action: Move) -> Option<Scenario> {
+        let next = s
+        match action {
+            .Plug => next.live = classify(1, 0, 1)
+            .Switch => next.live = classify(2, 1, 2)
+            .Disconnect => next.live = Input {}
+            .Mute | .Open | .Unsupported | .Fail => {
+                if s.live.id == 0 { return .None }
+                next.live.state = match action {
+                    .Mute => .Muted
+                    .Open => .Unmuted
+                    .Unsupported => .Unsupported
+                    _ => .Unknown
+                }
+            }
+            .Refresh => next.shown = s.live
+            .Guard => next.guarded = !s.guarded
+            .Toggle => {
+                if toggle_target(s.shown, s.live, s.guarded, m.read_only) is .Some(v) {
+                    next.fault = s.shown != s.live || m.read_only || s.guarded ||
+                        !(s.live.state is .Muted | .Unmuted) || (v == 0) != (s.live.state is .Muted)
+                    next.pending = s.live
+                }
+            }
+            .Ack | .Reject => {
+                let ok = action is .Ack
+                if confirmed(s.pending, ok, s.live) {
+                    next.fault = !ok || s.pending.id == 0 || s.pending.id != s.live.id ||
+                        !((s.pending.state is .Muted && s.live.state is .Unmuted) ||
+                          (s.pending.state is .Unmuted && s.live.state is .Muted))
+                }
+                next.pending = Input {}
+            }
+        }
+        .Some(next)
+    }
+    fn check(_m: Self, s: Scenario, mut broken: Vec<verify.FailureId>) {
+        if s.fault { broken.push(verify.FailureId.invariant("controller", .Custom("unsafe decision"))) }
+    }
+}
+
+test "model explores two devices, stale requests, Guard, read-only and acknowledgments" {
+    for read_only in [false, true] {
+        let spec = verify.spec<Controller, Scenario, Move>(Controller { read_only })
+        let report = spec.try_explore(.{ name: "controller" })
+        assert report.verdict is verify.Proof.Proved { .. }
+        assert report.space.is_exhausted()
+        assert report.space.states_len() >= 100 && report.space.generated_edges() > 1000
+    }
+}
+
+test "an audio ID reused by another device cannot inherit a pending action" {
+    let old = Input { id: 42, epoch: 1, state: .Muted }
+    let replacement = Input { id: 42, epoch: 2, state: .Muted }
+    assert target(old, replacement).is_none()
+    assert !confirmed(old, true, Input { id: 42, epoch: 2, state: .Unmuted })
+}
+
+test "Guard never promotes a partial or swapped inventory to muted" {
+    let app = App { guard: true, complete: true, input: classify(3, 1, 3) }
+    app.mics.push(Mic { input: classify(4, 1, 4), name: "Different device", kind: 3 })
+    assert !covered(app)
+    app.mics[0].input.id = 3
+    app.mics[0].input.epoch = 9
+    assert !covered(app)
+}
+
+test "every ribbon fits the card and every warning has a distinct color" {
+    let points = Vec.filled<f64>(181, 0.0)
+    for tone in 0u32..4 {
+        for line in 0u32..22 {
+            ribbon(tone, line, mut points)
+            for y in points { assert y >= -50.0 && y <= 50.0 }
+        }
+        if tone != 2 { assert accent(tone) != accent(2) }
+    }
+}

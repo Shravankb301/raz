@@ -2,6 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 export BLOOD_CACHE_DIR="$PWD/.build/compiler-cache"
+export BLOOD_PKG_CACHE="$PWD/.build/package-cache"
 export BLOOD_TOOLCHAIN=local BLOOD_TOOLCHAIN_AUTO=0
 export TMPDIR="$PWD/.build/tmp"
 mkdir -p "$TMPDIR"

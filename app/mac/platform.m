@@ -12,10 +12,13 @@ void sendEventToBlood(uint32_t action, uint32_t value) {
     if (!quitting) mk_event(model, action, value);
 }
 
-static NSString *prefName(uint32_t i) { return i ? @"DirectClick" : @"ShowText"; }
+static NSString *prefName(uint32_t i) { return i == 2 ? @"ShowNotch" : i ? @"DirectClick" : @"ShowText"; }
+uint64_t mk_clock(void) {
+    return (uint64_t)(NSDate.date.timeIntervalSince1970 * 1000);
+}
 bool mk_pref(uint32_t i) {
     NSNumber *saved = preview ? nil : [NSUserDefaults.standardUserDefaults objectForKey:prefName(i)];
-    return saved ? saved.boolValue : i == 0;
+    return saved ? saved.boolValue : i != 1;
 }
 void mk_save(uint32_t i, bool value) {
     if (!preview && !readOnly) [NSUserDefaults.standardUserDefaults setBool:value forKey:prefName(i)];
@@ -26,9 +29,9 @@ void mk_open(uint32_t page) {
     if (!preview && ![NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:link]]) NSBeep();
 }
 
-void mk_status(SLICE(icon), SLICE(title), SLICE(detail), SLICE(action), bool text, bool direct) {
+void mk_status(SLICE(name), SLICE(icon), SLICE(title), SLICE(detail), SLICE(action), bool text, bool direct) {
     if (preview) return;
-    NSString *status = STR(title);
+    NSString *deviceName = STR(name), *status = STR(title);
     NSImage *image = [NSImage imageWithSystemSymbolName:STR(icon) accessibilityDescription:status];
     image.template = YES;
     item.button.image = image;
@@ -36,11 +39,11 @@ void mk_status(SLICE(icon), SLICE(title), SLICE(detail), SLICE(action), bool tex
     item.button.title = text || !image ? [@" " stringByAppendingString:status] : @"";
     item.button.toolTip = [NSString stringWithFormat:@"%@ · %@\n%@", status, deviceName, STR(detail)];
     [item.button setAccessibilityLabel:item.button.toolTip];
-    stateLine.title = [@"Default input · " stringByAppendingString:status];
-    deviceLine.title = deviceName;
+    stateLine.title = status;
+    deviceLine.title = [@"Default input · " stringByAppendingString:deviceName];
     detailLine.title = STR(detail);
     toggleItem.enabled = !readOnly && actionLen > 0;
-    toggleItem.title = readOnly ? @"Read-only session" : actionLen ? [STR(action) stringByAppendingString:@" microphone"] : @"Mute unavailable";
+    toggleItem.title = readOnly ? @"Read-only session" : actionLen ? [STR(action) stringByAppendingString:@" microphone"] : [status hasPrefix:@"Guard"] ? @"Mute Guard active" : @"Mute unavailable";
     directClick = !readOnly && direct;
 }
 
@@ -53,6 +56,10 @@ void mk_status(SLICE(icon), SLICE(title), SLICE(detail), SLICE(action), bool tex
     [settings makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
     sendEventToBlood(2, 0);
+}
+- (void)navigate:(NSMenuItem *)sender {
+    [self show:nil];
+    sendEventToBlood((uint32_t)sender.tag, 0);
 }
 - (void)control:(NSControl *)control {
     uint32_t value = [control isKindOfClass:NSSegmentedControl.class] ? (uint32_t)[(NSSegmentedControl *)control selectedSegment] : 0;
@@ -92,6 +99,11 @@ void mk_status(SLICE(icon), SLICE(title), SLICE(detail), SLICE(action), bool tex
     toggleItem.target = self;
     [menu addItemWithTitle:@"Check again" action:@selector(refresh:) keyEquivalent:@""].target = self;
     [menu addItem:NSMenuItem.separatorItem];
+    for (NSString *name in @[@"Inputs…", @"Black Box…"]) {
+        NSMenuItem *link = [menu addItemWithTitle:name action:@selector(navigate:) keyEquivalent:@""];
+        link.target = self;
+        link.tag = [name hasPrefix:@"Inputs"] ? 13 : 14;
+    }
     [menu addItemWithTitle:@"Settings…" action:@selector(show:) keyEquivalent:@","].target = self;
     [menu addItemWithTitle:@"Quit RAZ" action:@selector(terminate:) keyEquivalent:@"q"].target = NSApp;
     NSNotificationCenter *nc = NSWorkspace.sharedWorkspace.notificationCenter;
@@ -125,10 +137,12 @@ void mk_run(uint64_t handle, uint64_t mapping, bool mock) {
             createSettings();
             sendEventToBlood(1, readOnly);
             snapshot(@"general");
+            sendEventToBlood(28, 0);
             extern int32_t previewValue;
             previewValue = 1;
             sendEventToBlood(2, 0);
             snapshot(@"muted");
+            sendEventToBlood(28, 0);
             previewValue = -2;
             sendEventToBlood(2, 0);
             snapshot(@"unsupported");
@@ -137,6 +151,22 @@ void mk_run(uint64_t handle, uint64_t mapping, bool mock) {
             snapshot(@"keyboard");
             sendEventToBlood(12, 0);
             snapshot(@"help");
+            sendEventToBlood(13, 0);
+            snapshot(@"inputs");
+            sendEventToBlood(25, 0);
+            snapshot(@"guard");
+            sendEventToBlood(14, 0);
+            snapshot(@"timeline");
+            sendEventToBlood(10, 0);
+            snapshot(@"partial");
+            extern bool previewPair;
+            previewPair = true;
+            sendEventToBlood(2, 0);
+            snapshot(@"protected");
+            sendEventToBlood(28, 0);
+            sendEventToBlood(27, 0);
+            sendEventToBlood(14, 0);
+            snapshot(@"cleared");
             return;
         }
         NS_VALID_UNTIL_END_OF_SCOPE Delegate *delegate = [Delegate new];

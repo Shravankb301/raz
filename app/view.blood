@@ -7,9 +7,6 @@ priv const OFF: u32 = 1
 priv const ON: u32 = 2
 priv const CAPS: u32 = 3
 priv const MODE: u32 = 4
-priv const DEVICE: u32 = 6
-priv const GOOD: u32 = 7
-priv const CAUTION: u32 = 8
 
 priv fn toggle_style(enabled: bool) -> u32 {
     if enabled { ON } else { OFF }
@@ -23,25 +20,103 @@ priv fn audio_action(state: State) -> str {
     }
 }
 
-priv fn general(app: App) needs { Mac } {
-    let input = app.input
-    let state = input.state
-    let note = if app.notice.is_empty() { guidance(state) } else { app.notice.clone() }
-    let audio_style = if state is .Unmuted { GOOD } else { CAUTION }
-    Mac.group("")
-    Mac.row(symbol(state), describe(state), note, audio_action(state),
-        if can_toggle(input) { 3 } else { 7 }, audio_style, true)
-    Mac.row("hifispeaker.2", "Default input", "", "", 30, DEVICE, true)
+priv fn tone(app: App) -> u32 {
+    if app.guard { return if covered(app) { 3 } else { 2 } }
+    match app.input.state {
+        .Muted => 0
+        .Unmuted => 1
+        _ => 2
+    }
+}
 
-    Mac.group("Keyboard")
+priv fn emblem(app: App) -> str {
+    if app.guard { return if covered(app) { "checkmark.shield" } else { "exclamationmark.shield" } }
+    symbol(app.input.state)
+}
+
+priv fn headline(app: App) -> str {
+    if app.guard { guard_title(app) } else { describe(app.input.state) }
+}
+
+priv fn subtitle(app: App) -> str needs { Mac } {
+    if app.guard { return guard_detail(app) }
+    if !app.notice.is_empty() { return app.notice.clone() }
+    if !can_toggle(app.input) { return guidance(app.input.state) }
+    mic_name(app.input.id)
+}
+
+priv fn flash(app: App) needs { Mac } {
+    let note = if app.guard && !covered(app) {
+        if !app.complete { "Input list unverified" }
+        else if app.mics.is_empty() { "No inputs detected" }
+        else { "${protected_count(app.mics)}/${app.mics.len()} muted · Audio may pass" }
+    } else if !app.notice.is_empty() { "Change unconfirmed · Check inputs" }
+    else if !app.guard && !can_toggle(app.input) { "Check Sound settings" }
+    else { subtitle(app) }
+    Mac.flash(emblem(app), headline(app), note, tone(app))
+}
+
+priv fn general(app: App) needs { Mac } {
+    let button = if app.guard { "Check again" } else { audio_action(app.input.state) }
+    Mac.hero(emblem(app), headline(app), subtitle(app), tone(app), button,
+        if !app.guard && can_toggle(app.input) { 3 } else { 7 })
+    Mac.group("Protection")
+    Mac.row("shield.lefthalf.filled", "Mute Guard", "Keep all supported inputs muted, including new ones.", "", 25, toggle_style(app.guard), true)
     let hint = if app.read_only { "Key handling is disabled for this session" } else if app.key.phase is .Off && app.key.error.is_empty() {
         "Set up the physical Dictation key"
-    } else { key_status(app.key) }
+    } else if app.guard && app.key.phase is .Active { "Press to retry muting all inputs." } else { key_status(app.key) }
     Mac.row("keyboard", "Microphone key", hint, "F5", 11, CAPS, true)
 
-    Mac.group("Menu bar")
-    Mac.row("textformat", "Show status text", "Display the state beside the icon", "", 20, toggle_style(app.text), true)
-    Mac.row("cursorarrow.click", "Click to toggle", "Right-click always opens the menu", "", 21, toggle_style(app.direct), true)
+    Mac.group("Appearance")
+    Mac.row("macbook", "Notch animation", "Show input changes above your workspace", "", 26, toggle_style(app.notch), true)
+    Mac.row("sparkles", "Preview animation", "Uses the current state without changing it", "Preview", 28, BUTTON, true)
+    Mac.row("textformat", "Show status text", "", "", 20, toggle_style(app.text), true)
+    Mac.row("cursorarrow.click", "Click to toggle", "Right-click always opens the menu", "", 21, toggle_style(app.direct), !app.guard)
+}
+
+priv fn device_icon(kind: u32) -> str {
+    match kind {
+        1 => "laptopcomputer"
+        2 => "headphones"
+        3 => "cable.connector"
+        _ => "mic"
+    }
+}
+
+priv fn devices(app: App) needs { Mac } {
+    Mac.group("")
+    Mac.row("shield.lefthalf.filled", "Mute Guard", "Turning off Guard leaves microphones as they are.", "", 25, toggle_style(app.guard), true)
+    Mac.row(if covered(app) { "checkmark.circle" } else { "waveform" }, "Input status", guard_detail(app), "Check again", 7, BUTTON, true)
+    Mac.group("Connected inputs")
+    if app.mics.is_empty() {
+        Mac.row("mic", "No inputs found", "Connect a device or check Sound settings.", "Sound", 30, BUTTON, true)
+    }
+    for mic in app.mics {
+        let state = mic.input.state
+        let kind = match state {
+            .Muted => 9
+            .Unmuted => 10
+            _ => 11
+        }
+        let note = if mic.input.id == app.input.id { "Default input" } else { "Other input" }
+        Mac.row(device_icon(mic.kind), mic.name, note, describe(state), 0, kind, false)
+    }
+    Mac.group("Routing")
+    Mac.row("arrow.left.arrow.right", "Choose default input", "Calls may use a different microphone.", "Sound", 30, BUTTON, true)
+}
+
+priv fn timeline(app: App) needs { Mac } {
+    Mac.group("")
+    let count = app.journal.events.len()
+    Mac.row("clock.arrow.circlepath", "Session history", "Last $HISTORY events in memory only. No audio. Cleared on quit.", "Clear", 27, BUTTON, count > 0)
+    Mac.group("Newest first")
+    if count == 0 {
+        Mac.row("tray", "No events yet", "Input changes will appear here.", "", 0, BUTTON, false)
+    }
+    for i in 0..count {
+        let e = app.journal.events[newest(app.journal, i)]
+        Mac.entry(e.time, e.icon, e.title, e.detail)
+    }
 }
 
 priv fn keyboard(app: App) needs { Mac } {
@@ -61,9 +136,9 @@ priv fn keyboard(app: App) needs { Mac } {
     let active = key.phase is .Active
     let detected = key.phase is .Detected | .Active
     let title = if detected { "Key detected" } else { "Test the microphone key" }
-    Mac.row(if detected { "checkmark.circle" } else { "hand.tap" }, title, key_status(key),
+    Mac.row(if detected { "checkmark.circle" } else { "hand.tap" }, title, if active && app.guard { "Mute Guard is on. The key retries muting." } else { key_status(key) },
         "F5", 0, CAPS, false)
-    let hint = if active { "Wait a second between presses" } else { "Available after the first test press" }
+    let hint = if active && app.guard { "Guard only allows muting" } else if active { "Wait a second between presses" } else { "Available after the first test press" }
     Mac.row("mic", "Allow mute control", hint, "", 24, toggle_style(active), detected)
     if registered(key) {
         let counts = "Key signals · ${key.signals}     Toggle requests · ${key.requests}"
@@ -80,9 +155,10 @@ priv fn keyboard(app: App) needs { Mac } {
 
 priv fn help() needs { Mac } {
     Mac.group("")
-    Mac.row("scope", "Default input only", "Apps using another microphone can still hear you. Check the input in your calling app.", "Sound", 30, BUTTON, true)
+    Mac.row("scope", "Default input", "Normal toggles affect only the default input. Check routing in your calling app.", "Sound", 30, BUTTON, true)
     Mac.row("mic.slash", "When you see Muted", "The device reports its main input mute is on. This does not measure sound or mute other devices.", "", 0, BUTTON, false)
 
+    Mac.row("shield", "Mute Guard", "Responds after device changes. Audio can pass before muting or on unsupported devices. Check inputs for warnings.", "Inputs", 13, BUTTON, true)
     Mac.group("Privacy")
     Mac.row("lock", "No recording", "RAZ reads and changes a Core Audio control. It never opens an audio stream.", "", 0, BUTTON, false)
     Mac.row("keyboard", "One global key", "If macOS blocks the remap, use Standard F5. No typing monitor or Accessibility access is needed.", "Key setup", 11, BUTTON, true)
@@ -94,19 +170,27 @@ priv fn help() needs { Mac } {
 priv fn draw(app: App) needs { Mac } {
     let state = app.input.state
     let detail = if app.notice.is_empty() { guidance(state) } else { app.notice.clone() }
-    let action = if can_toggle(app.input) { audio_action(state) } else { "" }
-    Mac.status(symbol(state), describe(state), detail, action, app.text, app.direct)
+    let action = if !app.guard && can_toggle(app.input) { audio_action(state) } else { "" }
+    let status = if app.guard { "Guard · ${guard_title(app)}" } else { describe(state) }
+    let info = if app.guard { guard_detail(app) } else { detail.clone() }
+    Mac.status(mic_name(app.input.id), emblem(app), status, info, action, app.text, app.direct && !app.guard)
     if !Mac.visible() { return }
     let title = match app.page {
         11 => "Key setup"
         12 => "Help & privacy"
-        _ => "General"
+        13 => "Inputs"
+        14 => "Black Box"
+        _ => "Overview"
     }
     Mac.begin(title)
-    Mac.tab("gearshape", "General", 10, app.page == 10)
+    Mac.tab("square.grid.2x2", "Overview", 10, app.page == 10)
+    Mac.tab("waveform", "Inputs", 13, app.page == 13)
+    Mac.tab("clock.arrow.circlepath", "Black Box", 14, app.page == 14)
     Mac.tab("keyboard", "Key setup", 11, app.page == 11)
     Mac.tab("questionmark.circle", "Help & privacy", 12, app.page == 12)
     match app.page {
+        13 => devices(app)
+        14 => timeline(app)
         11 => keyboard(app)
         12 => help()
         _ => general(app)

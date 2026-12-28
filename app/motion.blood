@@ -1,0 +1,65 @@
+namespace raz
+
+// The animation is a pure function of elapsed time. The panel skips
+// straight to the correct frame when a display or the run loop stalls.
+priv const DURATION: u32 = 1750
+
+priv fn ease(t: f64) -> f64 {
+    if t <= 0.0 { return 0.0 }
+    if t >= 1.0 { return 1.0 }
+    t*t*(3.0 - 2.0*t)
+}
+
+priv fn openness(ms: u32) -> f64 {
+    if ms < 265 { return 1.065 * ease(ms.to_f64() / 265.0) }
+    if ms < 440 { return 1.065 - 0.065 * ease((ms-265).to_f64() / 175.0) }
+    if ms <= 1490 { return 1.0 }
+    1.0 - ease((ms-1490).to_f64() / 260.0)
+}
+
+// Flat C values, no state, audio input or per-frame heap allocations.
+@export("mk_motion")
+pub fn motion(ms: u32, reduced: bool, tone: u32, mut frame: [f64]) {
+    if frame.len() < 13 { return }
+    let time = ms.to_f64()
+    frame[0] = if reduced { 1.0 } else { openness(ms) }
+    frame[1] = ease((time - 80.0)/155.0) * (1.0 - ease((time-1490.0)/160.0))
+    frame[2] = if reduced { 0.0 } else { ease((time-145.0)/655.0) }
+    for i in 0..10 {
+        let heights: [f64; 10] = [3.0, 8.0, 12.0, 6.0, 18.0, 11.0, 5.0, 14.0, 8.0, 3.0]
+        let delay = time - 150.0 - i.to_f64()*38.0
+        let surge = if reduced { 0.0 } else {
+            ease(delay/145.0) * (1.0 - ease((delay-145.0)/255.0))
+        }
+        let base = if tone == 0 || tone == 3 { 2.5 } else { heights[i] }
+        frame[3+i] = base + 10.0*surge
+    }
+}
+
+@export("mk_duration")
+pub fn duration() -> u32 { DURATION }
+
+// AppKit strokes these paths only when the overview needs to be drawn.
+// A smaller amplitude indicates mute without suggesting a live audio meter.
+@export("mk_ribbon")
+pub fn ribbon(tone: u32, line: u32, mut points: [f64]) {
+    if points.len() < 2 { return }
+    let t = line.to_f64() / 21.0
+    let amp = if tone == 0 || tone == 3 { 14.0 } else { 35.0 }
+    for i in 0..points.len() {
+        let x = i.to_f64() / (points.len()-1).to_f64()
+        let distance = (x - 0.57) / 0.34
+        let wave = (x*11.1 + 2.2*t).sin() * (x*6.4 - 2.0*t).sin()
+        points[i] = (-distance*distance).exp() * (wave*amp + 28.0*(t-0.5))
+    }
+}
+
+@export("mk_accent")
+pub fn accent(tone: u32) -> u32 {
+    match tone {
+        0 => 0x88acff
+        1 => 0xff798d
+        3 => 0x63e5c4
+        _ => 0xffbd68
+    }
+}
