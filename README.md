@@ -1,5 +1,9 @@
 # RAZ
 
+[![Download RAZ for macOS (DMG)](docs/download.svg)](https://github.com/Shravankb301/raz/releases/latest/download/RAZ.dmg)
+
+Apple Silicon · macOS 15+ · [Installation and release notes](https://github.com/Shravankb301/raz/releases/latest)
+
 Press the microphone key on your Mac to mute or unmute the default input. RAZ is a native menu-bar app for Apple Silicon, written in [Blood](https://blood-lang.org/). It takes its name from [רָז](https://biblehub.com/hebrew/7328.htm), Aramaic for “secret” or “mystery.”
 
 ![RAZ settings showing a simulated unmuted input](docs/general.png)
