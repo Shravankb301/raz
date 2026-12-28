@@ -17,12 +17,10 @@ extern service Mac {
     fn kind(id: u32) -> u32 = "mk_kind"
     fn silence(id: u32) -> bool = "mk_silence"
     fn clock() -> u64 = "mk_clock"
+    fn deadline(ms: u32) = "mk_deadline"
     fn dismiss() = "mk_dismiss"
-    fn style() -> u32 = "mk_style"
-    fn save_style(style: u32) = "mk_save_style"
-    fn studio(icon: [u8], title: [u8], note: [u8], tone: u32, style: u32) = "mk_studio"
-    fn tile(label: [u8], style: u32, selected: bool, action: u32) = "mk_tile"
-    fn flash(icon: [u8], title: [u8], note: [u8], tone: u32, style: u32) = "mk_flash"
+    fn studio(icon: [u8], title: [u8], note: [u8], badge: [u8], tone: u32, expanded: bool, scene: u32, play: bool) = "mk_studio"
+    fn flash(icon: [u8], title: [u8], note: [u8], badge: [u8], tone: u32, expanded: bool, pin: bool, follow: bool) = "mk_flash"
     fn hero(icon: [u8], title: [u8], note: [u8], tone: u32, button: [u8], action: u32) = "mk_hero"
     fn entry(time: u64, icon: [u8], title: [u8], detail: [u8]) = "mk_entry"
     fn recheck() = "mk_recheck"
@@ -32,9 +30,9 @@ extern service Mac {
     fn preference(index: u32) -> bool = "mk_pref"
     fn save(index: u32, value: bool) = "mk_save"
     fn open(page: u32) = "mk_open"
-    fn status(name: [u8], icon: [u8], title: [u8], detail: [u8], action: [u8], text: bool, direct: bool) = "mk_status"
+    fn status(name: [u8], icon: [u8], title: [u8], detail: [u8], action: [u8], text: bool, direct: bool, risk: bool) = "mk_status"
     fn visible() -> bool = "mk_visible"
-    fn begin(title: [u8]) = "mk_begin"
+    fn begin(title: [u8], status: [u8], tone: u32, overview: bool) = "mk_begin"
     fn tab(icon: [u8], title: [u8], action: u32, selected: bool) = "mk_tab"
     fn group(title: [u8]) = "mk_group"
     fn row(icon: [u8], title: [u8], note: [u8], button: [u8], action: u32, kind: u32, enabled: bool) = "mk_row"
@@ -45,11 +43,18 @@ priv struct App {
     read_only: bool = false
     input: Input = Input {}
     last_default: u32 = 0
+    route: Input = Input {}
+    route_name: str = ""
     mics: Vec<Mic> = []
     complete: bool = false
     guard: bool = false
     notch: bool = true
-    style: u32 = PULSE
+    ghost: bool = false
+    follow: bool = false
+    scene: u32 = 0
+    play: bool = false
+    loan: Input = Input {}
+    risk: bool = false
     hide_name: bool = false
     journal: Journal = Journal {}
     key: Key = Key {}
@@ -61,22 +66,36 @@ priv struct App {
 
 priv fn safe_action(action: u32) -> bool {
     match action {
-        2 | 6 | 7 | 10 | 11 | 12 | 13 | 14 | 15 | 27 | 28 => true
+        2 | 6 | 7 | 10 | 11 | 12 | 13 | 14 | 15 | 27 | 28 | 60 | 61 | 62 | 63 | 64 | 65 | 66 => true
         _ => false
     }
 }
 
-// NSMenu and view controls share the same action IDs. Events 1–7 originate
+// NSMenu and view controls share the same action IDs. Events 1–9 originate
 // in the native lifecycle, hotkey and Core Audio callbacks.
 priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
     if app.read_only && !safe_action(action) { return }
     let before = app.input
+    let prior_loan = app.loan.id
+    let prior_risk = app.risk
     let was_covered = covered(app)
     let prior_total = app.mics.len()
     let prior_muted = protected_count(app.mics)
-    let request = action == 3
+    app.play = false
+    let request = action == 3 && !app.risk && prior_loan == 0
+    let borrow = false
     let scan = false
     let retry = false
+    if prior_loan != 0 && (action == 3 || action == 6 || action == 8 || action == 9 ||
+        action == 23 || action == 24 || action == 25 || action == 33 || (action == 4 && value == 0)) {
+        let reason = match action {
+            4 => "Key released"
+            8 => "10 second limit reached"
+            _ => "Control interrupted"
+        }
+        end_loan(mut app, reason, false)
+        scan = true
+    }
     match action {
         1 => {
             app.read_only = value != 0
@@ -84,20 +103,22 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
             app.direct = !app.read_only && Mac.preference(1)
             app.notch = Mac.preference(2)
             app.hide_name = Mac.preference(3)
-            app.style = valid_style(Mac.style())
+            app.ghost = Mac.preference(4)
+            app.follow = Mac.preference(5)
             scan = true
         }
         2 => scan = true
         3 => {}
         4 => {
             request = press_at(mut app.key, value != 0, std.perf.now_ns())
-            if !request && value == 0 { return }
+            if !request && value != 0 && app.key.phase is .Active && !scan { return }
+            borrow = request && app.key.borrow && !app.guard
+            if app.risk { request = false }
             if request { log_event(mut app, "keyboard", "Microphone key", "Accepted press") }
         }
         5 => mapping_result(mut app.key, value)
         6 => {
-            app.key.held = false
-            if app.key.phase is .Active { app.key.phase = .Testing }
+            pause_control(mut app.key)
             log_event(mut app, "sunrise", "Session resumed", "Checking connected inputs")
             scan = true
             retry = true
@@ -107,11 +128,23 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
             retry = true
             scan = true
         }
+        8 => {
+            if prior_loan == 0 { return }
+            pause_control(mut app.key)
+        }
+        9 => {
+            pause_control(mut app.key)
+            if !scan { return }
+        }
         10 | 11 | 12 | 13 | 14 => {
             app.page = action
             scan = true
         }
-        15 => app.page = 15
+        15 => {
+            app.page = 15
+            app.scene = 0
+            app.play = true
+        }
         20 => {
             app.text = !app.text
             Mac.save(0, app.text)
@@ -128,10 +161,14 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
         }
         23 => switch_key(mut app.key)
         24 => {
-            if app.key.phase is .Detected { app.key.phase = .Active }
-            else if app.key.phase is .Active { app.key.phase = .Detected }
+            if app.key.phase is .Detected && !app.key.held && !app.risk { app.key.phase = .Active }
+            else if app.key.phase is .Active {
+                app.key.phase = .Detected
+                app.key.borrow = false
+            }
         }
         25 => {
+            if app.key.borrow { pause_control(mut app.key) }
             app.guard = !app.guard
             app.notice = ""
             log_event(mut app, "shield", if app.guard { "Mute Guard enabled" } else { "Mute Guard off" },
@@ -149,28 +186,61 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
             app.hide_name = !app.hide_name
             Mac.save(3, app.hide_name)
         }
-        40 | 41 | 42 => {
-            app.style = action - 40
-            Mac.save_style(app.style)
+        32 => {
+            app.risk = false
+            scan = true
+            log_event(mut app, "eye", "Re-mute warning acknowledged", "Checking current inputs")
         }
+        33 => {
+            if !app.guard && !app.risk && app.key.phase is .Active && app.key.calibrated && !app.key.held {
+                app.key.borrow = !app.key.borrow
+            }
+        }
+        34 => {
+            app.ghost = !app.ghost
+            Mac.save(4, app.ghost)
+        }
+        35 => {
+            app.follow = !app.follow
+            Mac.save(5, app.follow)
+        }
+        60 | 61 | 62 | 63 | 64 => {
+            app.scene = action - 60
+            app.play = true
+        }
+        65 => app.play = true
+        66 => { if !app.ghost && !app.risk && app.loan.id == 0 { return } }
         30 | 31 => Mac.open(action)
         _ => return
     }
-    if request && !app.guard {
+    if borrow && request {
+        begin_loan(mut app)
+    } else if request && !app.guard {
         log_event(mut app, "mic", "Toggle requested", mic_name(before.id))
         toggle_mic(mut app)
         if !app.notice.is_empty() { log_event(mut app, "exclamationmark.triangle", "Action canceled or unconfirmed", "Check input state") }
     }
-    if scan || request { reconcile(mut app, retry || request, request && !app.guard) }
+    if scan || request { reconcile(mut app, retry || request, request && !app.guard && !borrow) }
+    if invalid_loan(app.loan, app.input) {
+        end_loan(mut app, "Input changed", false)
+        reconcile(mut app, false, false)
+    }
+    // Core Audio may announce a gap between the old and new defaults.
+    let handoff = route_changed(app.route, app.input) && action != 6
     let guard_change = app.guard && (was_covered != covered(app) || retry ||
         prior_total != app.mics.len() || prior_muted != protected_count(app.mics))
-    let appearance = action == 26 || action == 29 || (action >= 40 && action <= 42)
-    let changed = before != app.input || request || action == 25 || guard_change || appearance
-    if action == 28 || (app.notch && action != 1 && changed) {
-        flash(app)
+    let appearance = action == 26 || action == 29 || action == 34 || action == 35
+    let changed = before != app.input || request || action == 25 || guard_change || appearance ||
+        prior_loan != app.loan.id || prior_risk != app.risk || action == 66 || (app.ghost && (action == 1 || action == 6))
+    if action == 28 || ((app.notch || app.risk || app.loan.id != 0) && changed && (action != 1 || app.ghost)) {
+        flash(app, handoff, app.route_name)
     } else if !app.notch && changed {
         // An explicit preview must not linger with stale status or a hidden name.
         Mac.dismiss()
+    }
+    if app.input.id != 0 && app.input.id != std.u32.MAX {
+        app.route = app.input
+        app.route_name = device_label(app)
     }
     draw(app)
 }

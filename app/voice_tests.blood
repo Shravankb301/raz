@@ -1,0 +1,101 @@
+namespace raz
+
+test "Borrowed Voice needs a clean down and up while disarmed" {
+    let key = Key { phase: .Testing }
+    assert !press_at(mut key, true, 0)
+    assert !key.calibrated
+    assert !press_at(mut key, false, 200000000)
+    assert !key.calibrated
+    assert !press_at(mut key, true, 1000000000)
+    assert !press_at(mut key, false, 2000000000)
+    assert key.calibrated && key.phase is .Detected && key.requests == 0
+    assert !press_at(mut key, true, 2100000000)
+    assert !press_at(mut key, false, 3100000000)
+    assert !key.calibrated
+    assert !press_at(mut key, true, 4000000000)
+    assert !press_at(mut key, false, 10000000000)
+    assert !key.calibrated
+}
+
+test "fresh muted input, calibration and an armed down edge are all required" {
+    let input = Input { id: 9, epoch: 8, state: .Muted }
+    let key = Key { phase: .Active, calibrated: true, borrow: true, held: true }
+    let app = App { input, key }
+    assert loan_allowed(app, input)
+    for state in [State.Unmuted, State.Unsupported, State.Missing, State.Unknown] {
+        assert !loan_allowed(app, Input { id: 9, epoch: 8, state })
+    }
+    assert !loan_allowed(app, Input { id: 9, epoch: 11, state: .Muted })
+    assert !loan_allowed(App { input, key: app.key.clone(), guard: true }, input)
+    assert !loan_allowed(App { input, key: app.key.clone(), read_only: true }, input)
+    assert !loan_allowed(App { input, key: app.key.clone(), risk: true }, input)
+    assert !loan_allowed(App { input, key: app.key.clone(), loan: input }, input)
+    app.key.held = false
+    assert !loan_allowed(app, input)
+    pause_control(mut app.key)
+    assert !app.key.calibrated && !app.key.borrow && app.key.phase is .Testing
+}
+
+priv layer ChangedIdentity: Silence {
+    fn mute(_id: u32) -> bool {
+        assert false
+        false
+    }
+    fn check(id: u32) -> Input { Input { id, epoch: 2, state: .Unmuted } }
+}
+priv layer StuckOpen: Silence {
+    fn mute(_id: u32) -> bool { true }
+    fn check(id: u32) -> Input { Input { id, epoch: 1, state: .Unmuted } }
+}
+priv layer AlreadyClosed: Silence {
+    fn mute(_id: u32) -> bool {
+        assert false
+        false
+    }
+    fn check(id: u32) -> Input { Input { id, epoch: 1, state: .Muted } }
+}
+
+test "release only targets the borrowed identity and requires readback" {
+    let loan = Input { id: 6, epoch: 1, state: .Muted }
+    provide { ChangedIdentity } { assert !restore_loan(loan) }
+    provide { StuckOpen } { assert !restore_loan(loan) }
+    provide { AlreadyClosed } { assert restore_loan(loan) }
+    assert invalid_loan(loan, Input { id: 7, epoch: 1, state: .Unmuted })
+    assert invalid_loan(loan, Input { id: 6, epoch: 2, state: .Unmuted })
+    assert invalid_loan(loan, loan)
+    assert !invalid_loan(loan, Input { id: 6, epoch: 1, state: .Unmuted })
+}
+
+test "a failed re-mute takes precedence over every successful state" {
+    let app = App { input: classify(3, 1, 3), risk: true, complete: true, guard: true }
+    app.mics.push(Mic { input: app.input, name: "Mic", kind: 1 })
+    assert covered(app)
+    assert tone(app) == 2 && headline(app) == "Check inputs"
+    assert route_overlay(app, "Mic").tone == 2
+    assert overlay_note(app).contains("unverified")
+}
+
+test "handoff retains the new state and respects name privacy" {
+    let app = App { input: classify(3, 0, 3) }
+    app.mics.push(Mic { input: app.input, name: "New", kind: 1 })
+    assert route_overlay(app, "Old").note == "Old → New"
+    assert route_overlay(app, "Old").badge == "Unmuted"
+    app.hide_name = true
+    assert !route_overlay(app, "Old").note.contains("Old")
+    for scene in 1u32..5 {
+        assert safe_action(60+scene)
+        app.scene = scene
+        assert scene_overlay(app).note.contains("Demo")
+        assert current_overlay(app).title == "Unmuted"
+    }
+    assert !safe_action(32) && !safe_action(33) && !safe_action(34) && !safe_action(35)
+}
+
+test "route changes skip gaps, missing metadata and initial discovery" {
+    let old = Input { id: 7, epoch: 5, state: .Muted }
+    assert !route_changed(Input {}, old)
+    assert !route_changed(old, Input {})
+    assert !route_changed(old, Input { id: 7, state: .Unknown })
+    assert route_changed(old, Input { id: 7, epoch: 9, state: .Muted })
+    assert route_changed(old, Input { id: 8, state: .Unsupported })
+}

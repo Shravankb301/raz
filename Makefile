@@ -6,7 +6,7 @@ VERSION := 0.0.25
 export TMPDIR := $(CURDIR)/.build/tmp
 export CLANG_MODULE_CACHE_PATH := $(CURDIR)/.build/clang-cache
 
-.PHONY: build setup check test preview animation inspect run verify
+.PHONY: build setup check test simulation preview animation inspect run verify
 
 build: .build/RAZ.icns
 	$(BLOOD) build -o "$(CURDIR)/.build/RAZ"
@@ -43,6 +43,10 @@ preview: build
 	mkdir -p .build/previews
 	cd .build/previews && "../../$(BIN)" --preview
 
+simulation: build
+	mkdir -p .build/simulation
+	cd .build/simulation && "../../$(BIN)" --preview --voice-test
+
 animation: build
 	mkdir -p .build/previews
 	xcrun clang -fobjc-arc -framework AppKit -framework ImageIO Tools/animation.m -o .build/animation
@@ -51,7 +55,7 @@ animation: build
 inspect: build
 	"$(BIN)" --inspect
 
-verify: check test preview inspect
+verify: check test preview simulation inspect
 
 run: build
 	open "$(APP)"

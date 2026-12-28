@@ -66,18 +66,6 @@ test "Black Box is bounded and newest first across wrap and clear" {
     assert journal.next == 0 && journal.events.is_empty()
 }
 
-test "motion respects reduced motion, settles, and retracts" {
-    let frame = Vec.filled<f64>(13, 0.0)
-    for ms in 0..duration() {
-        motion(ms, false, 1, mut frame)
-        assert frame[0] >= 0.0 && frame[0] <= 1.066
-        assert frame[1] >= 0.0 && frame[1] <= 1.0
-        motion(ms, true, 0, mut frame)
-        assert frame[0] == 1.0 && frame[2] == 0.0 && frame[7] == 2.5
-    }
-    assert openness(0) == 0.0 && openness(900) == 1.0 && openness(duration()) == 0.0
-}
-
 // Finite model using the production decision functions. The driver may
 // change between display, request and response. No Core Audio dependency.
 @derive(Copy, Eq, Hash)
@@ -169,15 +157,8 @@ test "Guard never promotes a partial or swapped inventory to muted" {
     assert !covered(app)
 }
 
-test "every ribbon fits the card and every warning has a distinct color" {
-    let points = Vec.filled<f64>(181, 0.0)
-    for tone in 0u32..4 {
-        for line in 0u32..22 {
-            ribbon(tone, line, mut points)
-            for y in points { assert y >= -50.0 && y <= 50.0 }
-        }
-        if tone != 2 { assert accent(tone) != accent(2) }
-    }
+test "warnings have a distinct accent" {
+    for tone in [0u32,1,3] { assert accent(tone) != accent(2) }
 }
 
 test "overlay privacy hides names while preserving state and warnings" {
@@ -185,32 +166,10 @@ test "overlay privacy hides names while preserving state and warnings" {
     app.mics.push(Mic { input: app.input, name: "Personal headset", kind: 2 })
     assert overlay_note(app) == "Personal headset"
     app.hide_name = true
-    for style in [PULSE, ORBIT, AURORA] {
-        app.style = style
-        assert headline(app) == "Unmuted" && tone(app) == 1
-        assert overlay_note(app) == "Default input"
-    }
+    assert headline(app) == "Unmuted" && tone(app) == 1
+    assert overlay_note(app) == "Default input"
     app.guard = true
     assert overlay_note(app).contains("Audio may pass")
     app.complete = false
     assert overlay_note(app) == "Input list unverified"
-    assert valid_style(std.u32.MAX) == PULSE
-}
-
-test "motion paths fit the overlay and are still under Reduce Motion" {
-    let a = Vec.filled<f64>(130, 0.0)
-    let b = Vec.filled<f64>(130, 0.0)
-    for style in [ORBIT, AURORA] {
-        let lines: u32 = if style == ORBIT { 3 } else { 11 }
-        for line in 0..lines {
-            trace(style, line, 155, true, mut a)
-            trace(style, line, 650, true, mut b)
-            assert a == b
-            trace(style, line, 475, false, mut a)
-            assert a != b
-            for component in a { assert component >= -23.0 && component <= 23.0 }
-            trace(style, line, 920, false, mut a)
-            assert a == b
-        }
-    }
 }

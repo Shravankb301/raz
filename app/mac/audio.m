@@ -21,6 +21,8 @@ static uint64_t epoch;
 static NSArray<NSNumber *> *inputs;
 static bool systemWatch, complete, pending;
 int32_t previewValue;
+uint32_t previewDevice = 77;
+bool previewReject;
 static int32_t secondValue = 1;
 bool previewPair;
 
@@ -73,7 +75,7 @@ void stopAudio(void) {
 }
 
 uint32_t mk_device(void) {
-    if (preview) return 77;
+    if (preview) return previewDevice;
     if (!systemWatch) {
         watching = [NSMutableSet set];
         identities = [NSMutableDictionary dictionary];
@@ -191,12 +193,20 @@ static bool setMute(uint32_t device, uint32_t value, bool requireDefault) {
     return !AudioObjectSetPropertyData(device, &mute, 0, NULL, sizeof(value), &value);
 }
 
-bool mk_write(uint32_t device, uint32_t value) { return setMute(device, value, true); }
+bool mk_write(uint32_t device, uint32_t value) {
+    if (preview) {
+        if (readOnly || device != previewDevice || device != 77 || value > 1) return false;
+        previewValue = (int32_t)value;
+        return true;
+    }
+    return setMute(device, value, true);
+}
 
 // This entry point cannot unmute or target a device outside the inventory.
 bool mk_silence(uint32_t device) {
     if (![inputs containsObject:@(device)] || readOnly) return false;
     if (preview) {
+        if (previewReject) return false;
         if (device == 77) previewValue = 1;
         else if (device == 78) secondValue = 1;
         else return false;

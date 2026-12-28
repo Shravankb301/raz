@@ -9,25 +9,50 @@
 
 static NSView *root, *panel, *card;
 static CGFloat y, tabY;
-static const CGFloat sidebar = 172;
+static const CGFloat sidebar = 183;
 NSColor *rgb(unsigned c) {
     return [NSColor colorWithSRGBRed:((c>>16)&255)/255. green:((c>>8)&255)/255. blue:(c&255)/255. alpha:1];
 }
-// Preserve the blue on-state even when a menu-bar app loses focus.
-// Keep NSButton's keyboard, focus and accessibility handling.
-@interface SwitchButton : NSButton
+// All custom controls keep native button focus, target/action and VoiceOver.
+@interface InkButton : NSButton
+@property BOOL hovering;
+@property NSTrackingArea *hoverArea;
 @end
-@implementation SwitchButton
+@implementation InkButton
+- (BOOL)isFlipped { return YES; }
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    if (_hoverArea) [self removeTrackingArea:_hoverArea];
+    _hoverArea = [[NSTrackingArea alloc] initWithRect:NSZeroRect
+        options:NSTrackingMouseEnteredAndExited|NSTrackingInVisibleRect|NSTrackingActiveInKeyWindow
+        owner:self userInfo:nil];
+    [self addTrackingArea:_hoverArea];
+}
+- (void)mouseEntered:(NSEvent *)event {
+    (void)event;
+    if (self.enabled) { self.hovering = YES; self.needsDisplay = YES; }
+}
+- (void)mouseExited:(NSEvent *)event {
+    (void)event;
+    self.hovering = NO;
+    self.needsDisplay = YES;
+}
 - (void)drawRect:(NSRect)dirty {
-    BOOL on = self.state == NSControlStateValueOn;
-    NSColor *color = on ? rgb(0x506df5) : rgb(0x555558);
-    [[color colorWithAlphaComponent:self.enabled ? 1 : 0.45] setFill];
-    [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:9.5 yRadius:9.5] fill];
-    [[NSColor.whiteColor colorWithAlphaComponent:self.enabled ? 1 : 0.45] setFill];
-    NSRect knob = NSMakeRect(on ? 17 : 2,2,19,15);
-    [[NSBezierPath bezierPathWithRoundedRect:knob xRadius:7.5 yRadius:7.5] fill];
+    (void)dirty;
+    if (!self.highlighted && !self.hovering) return;
+    [[NSColor.whiteColor colorWithAlphaComponent:self.highlighted?.105:.055] setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:7 yRadius:7] fill];
 }
 @end
+
+static NSButton *actionButton(NSString *title, uint32_t action, BOOL primary) {
+    NSButton *button = [NSButton buttonWithTitle:title target:nil action:NULL];
+    button.tag = action;
+    if (primary) button.bezelColor = NSColor.controlAccentColor;
+    [button sizeToFit];
+    return button;
+}
+
 static NSView *box(NSView *parent, NSRect frame, unsigned color, CGFloat radius) {
     NSView *v = [[Flipped alloc] initWithFrame:frame];
     v.wantsLayer = YES;
@@ -64,11 +89,12 @@ static void bindAction(NSControl *v, uint32_t action, NSString *title, bool enab
     v.target = NSApp.delegate;
     v.action = NSSelectorFromString(@"control:");
     v.tag = action;
-    v.enabled = enabled && (!readOnly || action == 7 || action == 27 || action == 28 || (action >= 10 && action <= 15));
+    v.enabled = enabled && (!readOnly || (action >= 60 && action <= 65) || action == 7 || action == 27 || action == 28 || (action >= 10 && action <= 15));
     [v setAccessibilityLabel:title];
 }
 static void hit(NSView *parent, NSString *title, uint32_t action) {
-    NSButton *b = [NSButton buttonWithTitle:@"" target:nil action:NULL];
+    InkButton *b = [InkButton new];
+    b.title = @"";
     b.bordered = NO;
     b.frame = parent.bounds;
     b.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
@@ -81,18 +107,18 @@ static NSString *page;
 static CGFloat savedOffset;
 static const CGFloat minimum = 712;
 void createSettings(void) {
-    settings = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,756,594)
+    settings = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,750,578)
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable |
                   NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView
         backing:NSBackingStoreBuffered defer:NO];
-    settings.title = @"RAZ Guardian";
+    settings.title = @"RAZ 3.0";
     settings.titleVisibility = NSWindowTitleHidden;
     settings.titlebarAppearsTransparent = YES;
     settings.movableByWindowBackground = YES;
     settings.releasedWhenClosed = NO;
     settings.contentMinSize = NSMakeSize(minimum,455);
     settings.contentMaxSize = NSMakeSize(1000,820);
-    settings.backgroundColor = rgb(0x0e0e11);
+    settings.backgroundColor = rgb(0x1b1b1e);
     root = [[Flipped alloc] initWithFrame:settings.contentView.bounds];
     root.wantsLayer = YES;
     root.layer.backgroundColor = settings.backgroundColor.CGColor;
@@ -101,24 +127,33 @@ void createSettings(void) {
 }
 bool mk_visible(void) { return preview || settings.visible; }
 
-void mk_begin(SLICE(title)) {
+void mk_begin(SLICE(title), SLICE(status), uint32_t tone, bool overview) {
     NSString *next = STR(title);
     savedOffset = [next isEqual:page] ? NSMinY(scroll.contentView.bounds) : 0;
     page = next;
     root.subviews = @[];
     CGFloat w = NSWidth(root.bounds), h = NSHeight(root.bounds);
-    NSView *surface = box(root, NSMakeRect(sidebar,8,w-sidebar-8,h-16),0x17171b,16);
+    NSView *surface = box(root,NSMakeRect(sidebar,0,w-sidebar,h),0x141416,0);
     surface.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-    border(surface,0x313137);
+    NSView *edge = box(surface,NSMakeRect(0,0,1,h),0x303034,0);
+    edge.autoresizingMask = NSViewHeightSizable;
     CGFloat width = NSWidth(surface.bounds);
-    label(surface,page,NSMakeRect(21,15,width-50,26),18,NSFontWeightSemibold,0xf3f3f5);
-    box(surface,NSMakeRect(0,53,width,0.65),0x2e2e33,0);
-    if (readOnly) {
-        NSTextField *badge = label(surface,@"Read-only session",NSMakeRect(width-165,18,145,18),12,NSFontWeightMedium,0x94aeff);
-        badge.alignment = NSTextAlignmentRight;
-        badge.autoresizingMask = NSViewMinXMargin;
+    label(surface,page,NSMakeRect(23,21,width-266,28),20,NSFontWeightSemibold,0xf6f6f8);
+    BOOL link = overview && !readOnly;
+    NSString *state = readOnly ? @"Read-only session" : STR(status);
+    CGFloat pill = ceil([state sizeWithAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:12 weight:NSFontWeightMedium]}].width)+(link?51:37);
+    NSView *chip = box(surface,NSMakeRect(width-pill-24,21,pill,25),0x212124,12.5);
+    chip.autoresizingMask = NSViewMinXMargin;
+    border(chip,0x343437);
+    if (link) {
+        symbol(chip,@"waveform",NSMakeRect(8,5,15,15),11,0xb0b3be);
+        symbol(chip,@"chevron.right",NSMakeRect(pill-17,6,10,13),9,0xb0b3be);
+    } else {
+        box(chip,NSMakeRect(11,9,7,7),readOnly ? 0x91abff : mk_accent(tone),3.5);
     }
-    scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(1,54,width-2,h-79)];
+    label(chip,state,NSMakeRect(link?26:22,5,pill-26,16),12,NSFontWeightMedium,0xe2e2e7);
+    if (link) hit(chip, [@"Show inputs, " stringByAppendingString:state],13);
+    scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(1,61,width-1,h-61)];
     scroll.drawsBackground = NO;
     scroll.hasVerticalScroller = YES;
     scroll.scrollerStyle = NSScrollerStyleOverlay;
@@ -128,43 +163,45 @@ void mk_begin(SLICE(title)) {
     panel = [[Flipped alloc] initWithFrame:NSMakeRect(0,0,scroll.contentSize.width,1)];
     panel.autoresizingMask = NSViewWidthSizable;
     scroll.documentView = panel;
-    tabY = 111;
-    y = 16;
+    tabY = 85;
+    y = 7;
     card = nil;
 
-    NSView *brand = box(root,NSMakeRect(17,47,sidebar-26,42),0x0e0e11,0);
-    brand.autoresizingMask = NSViewMaxXMargin;
-    NSView *mark = box(brand,NSMakeRect(0,1,38,38),0x202743,12);
-    border(mark,0x3a4979);
-    symbol(mark,@"shield.lefthalf.filled",NSMakeRect(0,0,38,38),21,0x9ebaff);
-    label(brand,@"RAZ",NSMakeRect(48,0,80,24),17,NSFontWeightBold,0xf5f6ff);
-    label(brand,@"G U A R D I A N",NSMakeRect(49,23,102,15),9,NSFontWeightSemibold,0x92aaff);
-    NSView *foot = box(root,NSMakeRect(15,h-52,sidebar-30,46),0x0e0e11,0);
+    label(root,@"RAZ",NSMakeRect(21,49,110,25),16,NSFontWeightSemibold,0xf4f4f6);
+    NSView *foot = box(root,NSMakeRect(16,h-52,sidebar-32,48),0x1b1b1e,0);
     foot.autoresizingMask = NSViewMaxXMargin | NSViewMinYMargin;
-    box(foot,NSMakeRect(0,0,sidebar-30,0.6),0x2e2e30,0);
-    symbol(foot,@"lock.fill",NSMakeRect(1,15,15,16),10,0x868895);
-    label(foot,@"Local only",NSMakeRect(21,15,70,16),11,NSFontWeightRegular,0x999aa6);
-    label(foot,@"v2.0",NSMakeRect(sidebar-57,15,33,16),11,NSFontWeightMedium,0x858697);
+    box(foot,NSMakeRect(0,0,sidebar-32,.65),0x353538,0);
+    symbol(foot,@"lock",NSMakeRect(1,17,15,16),11,0x9999a4);
+    label(foot,@"Local only",NSMakeRect(20,17,75,16),11.5,NSFontWeightRegular,0xadadb6);
+    label(foot,@"v3.0",NSMakeRect(sidebar-59,17,32,16),11.5,NSFontWeightRegular,0x92929c);
 }
 
 void mk_tab(SLICE(icon), SLICE(title), uint32_t action, bool selected) {
-    NSView *v = box(root,NSMakeRect(8,tabY,sidebar-16,33),selected?0x212844:0x0e0e11,7);
-    v.autoresizingMask = NSViewMaxXMargin;
-    symbol(v,STR(icon),NSMakeRect(8,6,20,21),14,selected?0x94aeff:0x909093);
-    label(v,STR(title),NSMakeRect(33,8,116,19),13,selected?NSFontWeightMedium:NSFontWeightRegular,
-        selected?0xf2f2f4:0xb2b2b5);
+    if (action == 15) {
+        NSView *rule = box(root,NSMakeRect(18,tabY+9,sidebar-36,.65),0x333337,0);
+        rule.autoresizingMask = NSViewMaxXMargin;
+        tabY += 22;
+    }
+    BOOL help = action == 12;
+    NSView *v = box(root,NSMakeRect(10,help?NSHeight(root.bounds)-99:tabY,sidebar-20,34),
+                    selected?0x29334b:0x1b1b1e,8);
+    v.autoresizingMask = NSViewMaxXMargin | (help ? NSViewMinYMargin : 0);
+    symbol(v,STR(icon),NSMakeRect(9,7,20,20),14,selected?0x8cb6ff:0xa2a2ad);
+    label(v,STR(title),NSMakeRect(36,9,sidebar-60,18),13,selected?NSFontWeightSemibold:NSFontWeightRegular,
+          selected?0xe9f1ff:0xc1c1c9);
     hit(v,STR(title),action);
-    tabY += 38;
+    tabY += 37;
 }
 
+static const CGFloat inset = 23;
 void mk_group(SLICE(title)) {
-    CGFloat width = NSWidth(panel.bounds)-40;
+    CGFloat width = NSWidth(panel.bounds)-2*inset;
     if (titleLen) {
-        label(panel,STR(title),NSMakeRect(34,y+15,width-32,19),13,NSFontWeightMedium,0xaaaaae);
-        y += 37;
+        label(panel,STR(title),NSMakeRect(inset-1,y+18,width,18),13,NSFontWeightSemibold,0xe5e5e9);
+        y += 43;
     }
-    card = box(panel,NSMakeRect(20,y,width,0),0x212126,10);
-    border(card,0x34343b);
+    card = box(panel,NSMakeRect(inset,y,width,0),0x202023,12);
+    border(card,0x313135);
 }
 
 void mk_row(SLICE(icon), SLICE(title), SLICE(note), SLICE(button), uint32_t action, uint32_t kind, bool enabled) {
@@ -174,10 +211,8 @@ void mk_row(SLICE(icon), SLICE(title), SLICE(note), SLICE(button), uint32_t acti
     CGFloat right = 16;
     NSControl *control = nil;
     if (kind == 1 || kind == 2) {
-        SwitchButton *sw = [[SwitchButton alloc] initWithFrame:NSMakeRect(0,0,38,19)];
-        [sw setButtonType:NSButtonTypeSwitch];
-        sw.title = @"";
-        sw.bordered = NO;
+        NSSwitch *sw = [NSSwitch new];
+        [sw sizeToFit];
         sw.state = kind == 2 ? NSControlStateValueOn : NSControlStateValueOff;
         control = sw;
     } else if (mode) {
@@ -192,27 +227,23 @@ void mk_row(SLICE(icon), SLICE(title), SLICE(note), SLICE(button), uint32_t acti
     } else if (kind >= 9) {
         right += 106;
     } else if (buttonLen) {
-        NSButton *b = [NSButton buttonWithTitle:STR(button) target:nil action:NULL];
-        b.bezelStyle = NSBezelStylePush;
-        [b sizeToFit];
-        [b setFrameSize:NSMakeSize(MAX(NSWidth(b.frame),74),NSHeight(b.frame))];
-        control = b;
+        control = actionButton(STR(button),action,NO);
     }
     if (control) right += NSWidth(control.frame);
-    CGFloat textWidth = w - right - 49;
+    CGFloat textWidth = w - right - 52;
     NSFont *small = [NSFont systemFontOfSize:11.5];
     // Use the minimum window width to reserve wrapping space during resize.
     CGFloat lines = !noteLen ? 0 :
         ceil([help boundingRectWithSize:NSMakeSize(MAX(100,textWidth-(NSWidth(root.bounds)-minimum)-6),200)
               options:NSStringDrawingUsesLineFragmentOrigin attributes:@{NSFontAttributeName:small}].size.height / 15.);
-    CGFloat height = noteLen ? 50+MAX(0,lines-1)*15 : 42;
+    CGFloat height = noteLen ? 54+MAX(0,lines-1)*15 : 44;
     [card setFrameSize:NSMakeSize(w,top+height)];
-    if (top) box(card,NSMakeRect(1,top,w-2,0.6),0x34343a,0);
-    unsigned tint = kind >= 9 ? mk_accent(kind-9) : 0xa1a3b1;
-    symbol(card,STR(icon),NSMakeRect(13,top+height/2-10,20,20),13,tint);
-    label(card,s,NSMakeRect(39,top+(noteLen?10:13),textWidth,19),13,NSFontWeightMedium,0xf0f0f2).toolTip = s;
+    if (top) box(card,NSMakeRect(44,top,w-45,0.6),0x343438,0);
+    unsigned tint = kind >= 9 ? mk_accent(kind-9) : 0xaaaab4;
+    symbol(card,STR(icon),NSMakeRect(14,top+height/2-10,20,20),14,tint);
+    label(card,s,NSMakeRect(42,top+(noteLen?10:13),textWidth,19),13,NSFontWeightMedium,0xf0f0f2).toolTip = s;
     if (noteLen) {
-        NSTextField *f = label(card,help,NSMakeRect(39,top+28,textWidth,height-30),11.5,NSFontWeightRegular,0xababaf);
+        NSTextField *f = label(card,help,NSMakeRect(42,top+28,textWidth,height-30),11.5,NSFontWeightRegular,0xaaaab2);
         f.lineBreakMode = NSLineBreakByWordWrapping;
         f.maximumNumberOfLines = 0;
         f.cell.wraps = YES;
@@ -254,8 +285,8 @@ void mk_row(SLICE(icon), SLICE(title), SLICE(note), SLICE(button), uint32_t acti
 }
 
 void mk_finish(void) {
-    [panel setFrameSize:NSMakeSize(scroll.contentSize.width,y+12)];
-    [scroll.contentView scrollToPoint:NSMakePoint(0,MIN(savedOffset,MAX(0,y+12-scroll.contentSize.height)))];
+    [panel setFrameSize:NSMakeSize(scroll.contentSize.width,y+20)];
+    [scroll.contentView scrollToPoint:NSMakePoint(0,MIN(savedOffset,MAX(0,y+20-scroll.contentSize.height)))];
     [scroll reflectScrolledClipView:scroll.contentView];
 }
 
@@ -269,60 +300,24 @@ void saveView(NSView *view, NSString *name) {
     if (![data writeToFile:[name stringByAppendingString:@".png"] atomically:YES]) abort();
 }
 
-// Decorative interference pattern. It has no audio input or idle timer.
-@interface SignalRibbon : Flipped
-@property uint32_t tone;
-@end
-@implementation SignalRibbon
-- (void)drawRect:(NSRect)dirty {
-    NSColor *ink = rgb(mk_accent(self.tone));
-    NSGradient *wash = [[NSGradient alloc] initWithStartingColor:[ink colorWithAlphaComponent:.18]
-                                                  endingColor:[ink colorWithAlphaComponent:0]];
-    CGFloat w = NSWidth(self.bounds), h = NSHeight(self.bounds);
-    [wash drawFromCenter:NSMakePoint(w*.62,h*.52) radius:0 toCenter:NSMakePoint(w*.62,h*.52) radius:w*.47 options:0];
-    for (int j=0; j<22; j++) {
-        CGFloat t = j/21.;
-        NSBezierPath *line = [NSBezierPath bezierPath];
-        double points[181];
-        mk_ribbon(self.tone, j, points, 181);
-        for (int i=0; i<=180; i++) {
-            CGFloat x = i/180.;
-            NSPoint p = NSMakePoint(w*x, h*.52+points[i]);
-            if (!i) [line moveToPoint:p]; else [line lineToPoint:p];
-        }
-        line.lineWidth = j==0 || j==21 ? 1.2 : .7;
-        [[ink colorWithAlphaComponent:.26 + .54*t] setStroke];
-        [line stroke];
-    }
-}
-@end
-
 void mk_hero(SLICE(icon), SLICE(title), SLICE(note), uint32_t tone, SLICE(button), uint32_t action) {
-    CGFloat w = NSWidth(panel.bounds)-40;
-    NSView *hero = box(panel,NSMakeRect(20,y,w,112),0x1c1e26,15);
-    hero.layer.masksToBounds = YES;
-    unsigned tint = mk_accent(tone);
-    hero.layer.borderWidth = .8;
-    hero.layer.borderColor = [rgb(tint) colorWithAlphaComponent:.31].CGColor;
-    SignalRibbon *ribbon = [[SignalRibbon alloc] initWithFrame:NSMakeRect(w-226,0,254,112)];
-    ribbon.tone = tone;
-    ribbon.autoresizingMask = NSViewMinXMargin;
-    [hero addSubview:ribbon];
-    symbol(hero,STR(icon),NSMakeRect(15,13,23,25),17,tint);
-    label(hero,STR(title),NSMakeRect(45,11,w-240,29),21,NSFontWeightSemibold,tint);
-    NSTextField *detail = label(hero,STR(note),NSMakeRect(18,42,w-246,31),12,NSFontWeightRegular,0xd0d1dc);
+    CGFloat w = NSWidth(panel.bounds)-2*inset;
+    NSView *hero = box(panel,NSMakeRect(inset,y,w,86),0x202023,12);
+    border(hero,0x313135);
+    symbol(hero,STR(icon),NSMakeRect(16,29,27,28),20,mk_accent(tone));
+    NSButton *b = actionButton(STR(button),action,YES);
+    CGFloat bw = MAX(92,NSWidth(b.frame));
+    b.frame = NSMakeRect(w-bw-16,28,bw,30);
+    b.autoresizingMask = NSViewMinXMargin;
+    bindAction(b,action,STR(button),true);
+    [hero addSubview:b];
+    label(hero,STR(title),NSMakeRect(54,16,w-bw-84,25),18,NSFontWeightSemibold,0xf4f4f6);
+    NSTextField *detail = label(hero,STR(note),NSMakeRect(54,43,w-bw-84,34),12,NSFontWeightRegular,0xb8b8c0);
     detail.toolTip = STR(note);
     detail.lineBreakMode = NSLineBreakByWordWrapping;
     detail.maximumNumberOfLines = 2;
     detail.cell.wraps = YES;
-    NSButton *b = [NSButton buttonWithTitle:STR(button) target:nil action:NULL];
-    b.bezelStyle = NSBezelStylePush;
-    b.bezelColor = rgb(0x425adc);
-    [b sizeToFit];
-    b.frame = NSMakeRect(12,71,MAX(94, NSWidth(b.frame)),NSHeight(b.frame));
-    bindAction(b, action, STR(button), true);
-    [hero addSubview:b];
-    y += 112;
+    y += 86;
 }
 
 void mk_entry(uint64_t time, SLICE(icon), SLICE(title), SLICE(detail)) {
@@ -346,109 +341,73 @@ void mk_entry(uint64_t time, SLICE(icon), SLICE(title), SLICE(detail)) {
     y += 52;
 }
 
-// A static miniature desktop behind the very same Island view as the HUD.
-@interface Skyline : Flipped
+// A scale model of the screen edge. It has no link to the user's wallpaper.
+@interface Desktop : Flipped
 @end
-@implementation Skyline
+@implementation Desktop
 - (void)drawRect:(NSRect)dirty {
     (void)dirty;
     CGFloat w = NSWidth(self.bounds), h = NSHeight(self.bounds);
-    NSGradient *sky = [[NSGradient alloc] initWithColors:@[rgb(0x141434),rgb(0x4c589a),rgb(0xee9caa)]];
-    [sky drawFromPoint:NSMakePoint(0,0) toPoint:NSMakePoint(0,h) options:0];
-    for (int i=0;i<85;i++) {
-        CGFloat x = (i*217+33)%503/503.*w, y0 = (i*i*17+31)%103;
-        CGFloat r = i%5 ? 1 : 1.8;
-        [[NSColor.whiteColor colorWithAlphaComponent:.32+.12*(i%5)] setFill];
-        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x,y0,r,r)] fill];
-    }
-    for (int j=0;j<4;j++) {
+    NSGradient *sky = [[NSGradient alloc] initWithStartingColor:rgb(0x67717e) endingColor:rgb(0x344150)];
+    [sky drawInRect:self.bounds angle:9];
+    for (int i=0; i<2; i++) {
         NSBezierPath *ridge = [NSBezierPath bezierPath];
-        [ridge moveToPoint:NSMakePoint(0,h)];
-        for (int i=0;i<=180;i++) {
-            CGFloat u = i/180., v = u*7+j*2.1;
-            CGFloat height = 70-13*j + 11*sin(1.4*v)+5*cos(3*v)+2*sin(7*v)+sin(17*v);
-            [ridge lineToPoint:NSMakePoint(w*u,h-height*(.58+1.7*fabs(u-.5)))];
-        }
+        [ridge moveToPoint:NSMakePoint(0,h*(.42+.20*i))];
+        [ridge curveToPoint:NSMakePoint(w,h*(.8-.37*i))
+             controlPoint1:NSMakePoint(w*.29,h*(.95+.18*i)) controlPoint2:NSMakePoint(w*.50,h*(.31+.75*i))];
         [ridge lineToPoint:NSMakePoint(w,h)];
+        [ridge lineToPoint:NSMakePoint(0,h)];
         [ridge closePath];
-        const unsigned shades[] = {0x665c94,0x3e4073,0x27284f,0x15172f};
-        [rgb(shades[j]) setFill];
-        [ridge fill];
+        NSGradient *g = [[NSGradient alloc] initWithStartingColor:rgb(i?0x1b2730:0x314054)
+                                                      endingColor:rgb(i?0x3d4d5e:0x536475)];
+        [g drawInBezierPath:ridge angle:i?-70:-15];
     }
+    [[NSColor.blackColor colorWithAlphaComponent:.19] setFill];
+    NSRectFillUsingOperation(NSMakeRect(0,0,w,34),NSCompositingOperationSourceOver);
 }
 @end
 
-@interface MotionTile : NSButton
-@property uint32_t style;
-@end
-@implementation MotionTile
-- (BOOL)isFlipped { return YES; }
-- (void)drawRect:(NSRect)dirty {
-    (void)dirty;
-    BOOL selected = self.state == NSControlStateValueOn;
-    CGFloat mid = NSMidX(self.bounds);
-    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds,1,1) xRadius:12 yRadius:12];
-    [rgb(selected ? 0x222b4a : 0x212126) setFill];
-    [path fill];
-    [rgb(selected || self.highlighted ? 0x718fff : 0x37373e) setStroke];
-    path.lineWidth = selected ? 1.5 : .8;
-    [path stroke];
-    drawGlyph(self.style,1,475,false,NSMakePoint(mid,32),rgb(selected ? 0x96b4ff : 0xb0b1c6));
-    NSDictionary *attrs = @{NSFontAttributeName:[NSFont systemFontOfSize:13 weight:NSFontWeightMedium],
-        NSForegroundColorAttributeName:rgb(selected ? 0xe0e9ff : 0xc8c8d1)};
-    [self.title drawAtPoint:NSMakePoint(round(mid-[self.title sizeWithAttributes:attrs].width/2),59) withAttributes:attrs];
-    if (selected) {
-        [rgb(0x7292ff) setFill];
-        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(2*mid-24,10,14,14)] fill];
-        [@"✓" drawAtPoint:NSMakePoint(2*mid-21,10) withAttributes:@{NSFontAttributeName:[NSFont boldSystemFontOfSize:10],NSForegroundColorAttributeName:NSColor.whiteColor}];
-    }
-}
-@end
-
-@interface StyleRow : Flipped
-@end
-@implementation StyleRow
-- (void)resizeSubviewsWithOldSize:(NSSize)old {
-    (void)old;
-    CGFloat step = (NSWidth(self.bounds)+8)/3;
-    int i = 0;
-    for (NSView *tile in self.subviews) {
-        tile.frame = NSMakeRect(round(i*step),0,round((i+1)*step)-round(i*step)-8,86);
-        i++;
-    }
-}
-@end
-
-void mk_studio(SLICE(icon), SLICE(title), SLICE(note), uint32_t tone, uint32_t style) {
-    CGFloat w = NSWidth(panel.bounds)-40;
-    Skyline *sky = [[Skyline alloc] initWithFrame:NSMakeRect(20,y,w,152)];
-    sky.wantsLayer = YES;
-    sky.layer.cornerRadius = 14;
-    sky.layer.masksToBounds = YES;
-    sky.autoresizingMask = NSViewWidthSizable;
-    [panel addSubview:sky];
-    NSView *island = islandView(STR(icon),STR(title),STR(note),tone,style,32,182);
+void mk_studio(SLICE(icon), SLICE(title), SLICE(note), SLICE(badge), uint32_t tone,
+               bool expanded, uint32_t scene, bool playScene) {
+    CGFloat w = NSWidth(panel.bounds)-2*inset;
+    Desktop *canvas = [[Desktop alloc] initWithFrame:NSMakeRect(inset,y,w,128)];
+    canvas.wantsLayer = YES;
+    canvas.layer.cornerRadius = 12;
+    canvas.layer.masksToBounds = YES;
+    canvas.autoresizingMask = NSViewWidthSizable;
+    [panel addSubview:canvas];
+    symbol(canvas,@"apple.logo",NSMakeRect(12,7,18,19),14,0xffffff);
+    label(canvas,@"Finder",NSMakeRect(34,9,43,18),12,NSFontWeightSemibold,0xffffff).autoresizingMask=NSViewMaxXMargin;
+    label(canvas,@"9:41",NSMakeRect(w-47,9,40,18),12,NSFontWeightMedium,0xffffff).autoresizingMask=NSViewMinXMargin;
+    NSView *island = islandView(STR(icon),STR(title),STR(note),STR(badge),tone,expanded,34,160);
     [island setFrameOrigin:NSMakePoint(round((w-NSWidth(island.frame))/2),0)];
     island.autoresizingMask = NSViewMinXMargin | NSViewMaxXMargin;
-    [sky addSubview:island];
-    y += 152;
-}
-
-void mk_tile(SLICE(title), uint32_t style, bool selected, uint32_t action) {
-    if (!style) {
-        [card removeFromSuperview];
-        card = [[StyleRow alloc] initWithFrame:NSMakeRect(20,y,NSWidth(panel.bounds)-40,86)];
-        card.autoresizingMask = NSViewWidthSizable;
-        [panel addSubview:card];
-        y += 86;
-    }
-    MotionTile *tile = [[MotionTile alloc] initWithFrame:NSZeroRect];
-    tile.bordered = NO;
-    tile.title = STR(title);
-    tile.style = style;
-    tile.state = selected;
-    NSString *name = selected ? [tile.title stringByAppendingString:@", selected"] : tile.title;
-    bindAction(tile, action, name, true);
-    [card addSubview:tile];
-    [card resizeSubviewsWithOldSize:NSZeroSize];
+    [canvas addSubview:island];
+    if (playScene && (!preview || scene)) playIsland(island);
+    y += 141;
+    NSSegmentedControl *scenes = [NSSegmentedControl segmentedControlWithLabels:
+        @[@"Current",@"Muted",@"Unmuted",@"Input change",@"Guard"]
+        trackingMode:NSSegmentSwitchTrackingSelectOne target:nil action:NULL];
+    scenes.segmentStyle = NSSegmentStyleRounded;
+    scenes.segmentDistribution = NSSegmentDistributionFill;
+    scenes.selectedSegment = scene;
+    scenes.frame = NSMakeRect(inset,y,w-94,26);
+    scenes.autoresizingMask = NSViewWidthSizable;
+    bindAction(scenes,60,@"Preview state",true);
+    [panel addSubview:scenes];
+    NSButton *replay = [NSButton buttonWithTitle:@"Replay" target:nil action:NULL];
+    replay.frame = NSMakeRect(inset+w-84,y,84,26);
+    replay.autoresizingMask = NSViewMinXMargin;
+    bindAction(replay,65,@"Replay in preview",true);
+    [panel addSubview:replay];
+    y += 35;
+    label(panel,scene ? @"Simulation only. Your microphone stays unchanged." : @"Preview of your current microphone status.",
+          NSMakeRect(inset,y+4,w-142,19),11.5,NSFontWeightRegular,0xa6a6ae);
+    NSButton *display = [NSButton buttonWithTitle:@"Show live status" target:nil action:NULL];
+    display.frame = NSMakeRect(inset+w-133,y,133,26);
+    display.autoresizingMask = NSViewMinXMargin;
+    display.toolTip = @"Show the actual microphone state on your desktop";
+    bindAction(display,28,display.toolTip,true);
+    [panel addSubview:display];
+    y += 25;
 }

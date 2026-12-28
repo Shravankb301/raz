@@ -1,0 +1,11 @@
+namespace raz
+
+priv fn studio(app: App) needs { Mac } {
+    let hud = scene_overlay(app)
+    Mac.studio(hud.icon, hud.title, hud.note, hud.badge, hud.tone, hud.expanded, app.scene, app.play)
+    Mac.group("Display")
+    Mac.row("macbook", "Show notch animation", "When microphone status changes", "", 26, toggle_style(app.notch), true)
+    Mac.row("pin", "Keep status visible", "Leave a small label below the notch", "", 34, toggle_style(app.ghost), app.notch)
+    Mac.row("rectangle.on.rectangle", "Follow pointer", "Use the display under the pointer when an alert starts", "", 35, toggle_style(app.follow), true)
+    Mac.row("eye.slash", "Hide device names", "Omit names when the default input changes", "", 29, toggle_style(app.hide_name), true)
+}

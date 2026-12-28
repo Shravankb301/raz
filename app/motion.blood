@@ -1,111 +1,45 @@
 namespace raz
 
-// The animation is a pure function of elapsed time. The panel skips
-// straight to the correct frame when a display or the run loop stalls.
-priv const DURATION: u32 = 1750
+// Motion depends only on elapsed time. The display can skip frames without
+// slowing a transition or delaying a microphone operation.
+priv const ENTER: u32 = 240
+priv const EXIT: u32 = 200
+
+@export("mk_hold_end")
+pub fn hold_end(expanded: bool) -> u32 {
+    if expanded { 2600 } else { 1200 }
+}
+
+@export("mk_duration")
+pub fn duration(expanded: bool) -> u32 { hold_end(expanded) + EXIT }
 
 priv fn ease(t: f64) -> f64 {
     if t <= 0.0 { return 0.0 }
     if t >= 1.0 { return 1.0 }
-    t*t*(3.0 - 2.0*t)
+    let remaining = 1.0 - t
+    1.0 - remaining*remaining*remaining
 }
 
-priv fn openness(ms: u32) -> f64 {
-    if ms < 265 { return 1.065 * ease(ms.to_f64() / 265.0) }
-    if ms < 440 { return 1.065 - 0.065 * ease((ms-265).to_f64() / 175.0) }
-    if ms <= 1490 { return 1.0 }
-    1.0 - ease((ms-1490).to_f64() / 260.0)
-}
-
-// Flat C values, no state, audio input or per-frame heap allocations.
+// Width, label opacity, and horizontal offset in points. The label arrives
+// only after the wings clear the camera. Reduce Motion only fades.
 @export("mk_motion")
-pub fn motion(ms: u32, reduced: bool, tone: u32, mut frame: [f64]) {
-    if frame.len() < 13 { return }
+pub fn motion(ms: u32, reduced: bool, hold_until: u32, mut frame: [f64]) {
+    if frame.len() < 3 { return }
     let time = ms.to_f64()
-    frame[0] = if reduced { 1.0 } else { openness(ms) }
-    frame[1] = ease((time - 80.0)/155.0) * (1.0 - ease((time-1490.0)/160.0))
-    frame[2] = if reduced { 0.0 } else { ease((time-145.0)/655.0) }
-    for i in 0..10 {
-        let heights: [f64; 10] = [3.0, 8.0, 12.0, 6.0, 18.0, 11.0, 5.0, 14.0, 8.0, 3.0]
-        let delay = time - 150.0 - i.to_f64()*38.0
-        let surge = if reduced { 0.0 } else {
-            ease(delay/145.0) * (1.0 - ease((delay-145.0)/255.0))
-        }
-        let base = if tone == 0 || tone == 3 { 2.5 } else { heights[i] }
-        frame[3+i] = base + 10.0*surge
-    }
-}
-
-@export("mk_duration")
-pub fn duration() -> u32 { DURATION }
-
-// AppKit strokes these paths only when the overview needs to be drawn.
-// A smaller amplitude indicates mute without suggesting a live audio meter.
-@export("mk_ribbon")
-pub fn ribbon(tone: u32, line: u32, mut points: [f64]) {
-    if points.len() < 2 { return }
-    let t = line.to_f64() / 21.0
-    let amp = if tone == 0 || tone == 3 { 14.0 } else { 35.0 }
-    for i in 0..points.len() {
-        let x = i.to_f64() / (points.len()-1).to_f64()
-        let distance = (x - 0.57) / 0.34
-        let wave = (x*11.1 + 2.2*t).sin() * (x*6.4 - 2.0*t).sin()
-        points[i] = (-distance*distance).exp() * (wave*amp + 28.0*(t-0.5))
-    }
+    let end = hold_until.to_f64()
+    let t = if time < end { time/ENTER.to_f64() } else { (end+EXIT.to_f64()-time)/EXIT.to_f64() }
+    let opacity = if reduced { ease(t*2.0) } else { ease((t-0.45)/0.55) }
+    frame[0] = if reduced { 1.0 } else { ease(t) }
+    frame[1] = opacity
+    frame[2] = if reduced { 0.0 } else { 6.0*(1.0-opacity) }
 }
 
 @export("mk_accent")
 pub fn accent(tone: u32) -> u32 {
     match tone {
-        0 => 0x88acff
-        1 => 0xff798d
-        3 => 0x63e5c4
-        _ => 0xffbd68
-    }
-}
-
-priv const PULSE: u32 = 0
-priv const ORBIT: u32 = 1
-priv const AURORA: u32 = 2
-
-priv fn valid_style(saved: u32) -> u32 {
-    if saved <= AURORA { saved } else { PULSE }
-}
-
-priv fn style_name(style: u32) -> str {
-    match style {
-        1 => "Orbit"
-        2 => "Aurora"
-        _ => "Pulse"
-    }
-}
-
-// Render the same paths in the style picker, desktop preview and real HUD.
-// Coordinates are in points around the center of a 48 x 40 canvas.
-@export("mk_trace")
-pub fn trace(style: u32, line: u32, ms: u32, reduced: bool, mut xy: [f64]) {
-    let n = xy.len()/2
-    if n < 2 { return }
-    let t = if reduced { 1.0 } else { ease((ms.to_f64()-110.0)/790.0) }
-    let k = line.to_f64()
-    if style == ORBIT {
-        let rotation = k*1.047197551 - 0.4 + 0.9*t
-        let c = rotation.cos()
-        let s = rotation.sin()
-        for i in 0..n {
-            let angle = 6.283185307 * (i.to_f64()/(n-1).to_f64() + t*0.75 + k*0.18)
-            let x = 19.0*angle.cos()
-            let y = 7.0*angle.sin()
-            xy[2*i] = x*c - y*s
-            xy[2*i+1] = x*s + y*c
-        }
-    } else {
-        for i in 0..n {
-            let u = i.to_f64()/(n-1).to_f64()
-            let envelope = (u*3.141592654).sin()
-            let phase = u*7.0 - t*5.5 + k*0.23
-            xy[2*i] = (u-0.5)*46.0
-            xy[2*i+1] = envelope*(11.0*phase.sin() + (k-5.0)*1.35)
-        }
+        0 => 0xb7c7df
+        1 => 0xff827b
+        3 => 0x82d7b3
+        _ => 0xffbb54
     }
 }

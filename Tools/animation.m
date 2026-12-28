@@ -4,17 +4,18 @@
 #import <ImageIO/ImageIO.h>
 int main(void) {
     @autoreleasepool {
-        NSURL *file = [NSURL fileURLWithPath:@"guardian.gif"];
-        CGImageDestinationRef out = CGImageDestinationCreateWithURL((__bridge CFURLRef)file, CFSTR("com.compuserve.gif"),90,NULL);
+        NSURL *file = [NSURL fileURLWithPath:@"wings.gif"];
+        CGImageDestinationRef out = CGImageDestinationCreateWithURL((__bridge CFURLRef)file, CFSTR("com.compuserve.gif"),48,NULL);
         if (!out) return 1;
         CGImageDestinationSetProperties(out, (__bridge CFDictionaryRef)@{
             (id)kCGImagePropertyGIFDictionary:@{(id)kCGImagePropertyGIFLoopCount:@0}
         });
-        for (int style=0; style<3; style++) {
-            for (int ms=0; ms<1750; ms+=40) @autoreleasepool {
-                // Coalesce the static hold into one 600 ms frame.
-                if (ms > 920 && ms < 1520) continue;
-                NSString *path = [NSString stringWithFormat:@"frame-%d-%04d.png",style,ms];
+        for (int tone=0; tone<4; tone++) {
+            int end = tone==2 ? 2600 : 1200;
+            for (int ms=0; ms<=end+200; ms+=40) @autoreleasepool {
+                // Match the native still interval without storing duplicate frames.
+                if (ms > 240 && ms <= end) continue;
+                NSString *path = [NSString stringWithFormat:@"wings-%d-%04d.png",tone,ms];
                 NSImage *image = [[NSImage alloc] initWithContentsOfFile:path];
                 if (!image) abort();
                 NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
@@ -25,8 +26,8 @@ int main(void) {
                 [scale scaleBy:.75];
                 [scale concat];
                 NSRect area = NSMakeRect(0,0,848,272);
-                NSGradient *bg = [[NSGradient alloc] initWithStartingColor:[NSColor colorWithSRGBRed:.095 green:.13 blue:.27 alpha:1]
-                    endingColor:[NSColor colorWithSRGBRed:.32 green:.38 blue:.65 alpha:1]];
+                NSGradient *bg = [[NSGradient alloc] initWithStartingColor:[NSColor colorWithSRGBRed:.34 green:.40 blue:.47 alpha:1]
+                    endingColor:[NSColor colorWithSRGBRed:.17 green:.22 blue:.29 alpha:1]];
                 [bg drawInRect:area angle:22];
                 [[NSColor.whiteColor colorWithAlphaComponent:.08] setFill];
                 NSRectFillUsingOperation(NSMakeRect(0,200,848,72),NSCompositingOperationSourceOver);
@@ -35,7 +36,7 @@ int main(void) {
                 [image drawInRect:area];
                 NSGraphicsContext.currentContext = nil;
                 CGImageDestinationAddImage(out,rep.CGImage,(__bridge CFDictionaryRef)@{
-                    (id)kCGImagePropertyGIFDictionary:@{(id)kCGImagePropertyGIFDelayTime:ms==920 ? @.60 : ms==1720 ? @.24 : @.04}
+                    (id)kCGImagePropertyGIFDictionary:@{(id)kCGImagePropertyGIFDelayTime:ms==240 ? @((end-200)/1000.) : ms==end+200 ? @.36 : @.04}
                 });
             }
         }

@@ -7,6 +7,10 @@ priv struct Key {
     phase: Phase = .Off
     standard: bool = false
     held: bool = false
+    calibrated: bool = false
+    measuring: bool = false
+    started: u64 = 0
+    borrow: bool = false
     last_release: Option<u64> = .None
     signals: u64 = 0
     requests: u64 = 0
@@ -29,24 +33,36 @@ priv const QUIET_NS: u64 = 650000000
 priv fn press_at(mut key: Key, down: bool, now: u64) -> bool {
     if !registered(key) { return false }
     if !down {
-        if key.held { key.last_release = .Some(now) }
+        if key.held {
+            key.last_release = .Some(now)
+            if key.measuring && key.phase is .Detected {
+                key.calibrated = now >= key.started && now-key.started >= 800000000 && now-key.started <= 5000000000
+            }
+        }
+        key.measuring = false
         key.held = false
         return false
     }
     if key.held { return false }
     key.held = true
     key.signals += 1
+    if !(key.phase is .Active) { key.calibrated = false }
     if key.last_release is .Some(previous) {
         if now < previous || now - previous < QUIET_NS { return false }
     }
     if key.phase is .Testing { key.phase = .Detected }
-    if !(key.phase is .Active) { return false }
+    if !(key.phase is .Active) {
+        key.started = now
+        key.measuring = true
+        return false
+    }
     key.requests += 1
     true
 }
 
 priv fn key_status(key: Key) -> str {
     if !key.error.is_empty() { return key.error.clone() }
+    if key.borrow && key.phase is .Active { return "Hold to speak from mute. Release to re-mute." }
     match key.phase {
         .Off => "Off until you set up the key."
         .Installing => "Checking the keyboard mapping…"
@@ -71,7 +87,7 @@ priv fn mapping_message(code: u32) -> str {
 // enabled key across launches. Testing remains harmless even after detection.
 priv fn switch_key(mut key: Key) needs { Mac } {
     if busy(key) { return }
-    key.held = false
+    pause_control(mut key)
     key.last_release = .None
     key.signals = 0
     key.requests = 0

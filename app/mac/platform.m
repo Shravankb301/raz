@@ -6,13 +6,14 @@ static uint64_t model;
 static NSStatusItem *item;
 static NSMenu *menu;
 static NSMenuItem *stateLine, *deviceLine, *toggleItem, *detailLine;
-static bool directClick, quitting;
+static bool directClick, quitting, riskAtExit;
+static NSString *mockStatus;
 
 void sendEventToBlood(uint32_t action, uint32_t value) {
     if (!quitting) mk_event(model, action, value);
 }
 
-static NSString *prefName(uint32_t i) { return i == 3 ? @"HideDeviceName" : i == 2 ? @"ShowNotch" : i ? @"DirectClick" : @"ShowText"; }
+static NSString *prefName(uint32_t i) { return i == 5 ? @"FollowPointer" : i == 4 ? @"GhostStrip" : i == 3 ? @"HideDeviceName" : i == 2 ? @"ShowNotch" : i ? @"DirectClick" : @"ShowText"; }
 uint64_t mk_clock(void) {
     return (uint64_t)(NSDate.date.timeIntervalSince1970 * 1000);
 }
@@ -23,21 +24,15 @@ bool mk_pref(uint32_t i) {
 void mk_save(uint32_t i, bool value) {
     if (!preview && !readOnly) [NSUserDefaults.standardUserDefaults setBool:value forKey:prefName(i)];
 }
-uint32_t mk_style(void) {
-    NSInteger value = preview ? 0 : [NSUserDefaults.standardUserDefaults integerForKey:@"NotchStyle"];
-    return value >= 0 && value <= UINT32_MAX ? (uint32_t)value : 0;
-}
-void mk_save_style(uint32_t style) {
-    if (!preview && !readOnly) [NSUserDefaults.standardUserDefaults setInteger:style forKey:@"NotchStyle"];
-}
 void mk_open(uint32_t page) {
     NSString *link = page == 30 ? @"x-apple.systempreferences:com.apple.Sound-Settings.extension?input"
                                 : @"x-apple.systempreferences:com.apple.Keyboard-Settings.extension";
     if (!preview && ![NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:link]]) NSBeep();
 }
 
-void mk_status(SLICE(name), SLICE(icon), SLICE(title), SLICE(detail), SLICE(action), bool text, bool direct) {
-    if (preview) return;
+void mk_status(SLICE(name), SLICE(icon), SLICE(title), SLICE(detail), SLICE(action), bool text, bool direct, bool risk) {
+    riskAtExit = risk;
+    if (preview) { mockStatus = STR(title); return; }
     NSString *deviceName = STR(name), *status = STR(title);
     NSImage *image = [NSImage imageWithSystemSymbolName:STR(icon) accessibilityDescription:status];
     image.template = YES;
@@ -54,6 +49,17 @@ void mk_status(SLICE(name), SLICE(icon), SLICE(title), SLICE(detail), SLICE(acti
     directClick = !readOnly && direct;
 }
 
+// One cancellable deadline. No timer runs when Borrowed Voice is idle.
+static NSTimer *deadline;
+void mk_deadline(uint32_t ms) {
+    [deadline invalidate];
+    deadline = nil;
+    if (!ms || preview || readOnly) return;
+    deadline = [NSTimer timerWithTimeInterval:ms/1000. repeats:NO block:^(NSTimer *tick) {
+        if (tick == deadline) sendEventToBlood(8,0);
+    }];
+    [NSRunLoop.mainRunLoop addTimer:deadline forMode:NSRunLoopCommonModes];
+}
 @interface Delegate : NSObject <NSApplicationDelegate>
 @end
 
@@ -70,7 +76,7 @@ void mk_status(SLICE(name), SLICE(icon), SLICE(title), SLICE(detail), SLICE(acti
 }
 - (void)control:(NSControl *)control {
     uint32_t value = [control isKindOfClass:NSSegmentedControl.class] ? (uint32_t)[(NSSegmentedControl *)control selectedSegment] : 0;
-    sendEventToBlood((uint32_t)control.tag, value);
+    sendEventToBlood(control.tag==60 ? 60+value : (uint32_t)control.tag, value);
 }
 - (void)toggle:(id)sender { sendEventToBlood(3, 0); }
 - (void)refresh:(id)sender { sendEventToBlood(7, 0); }
@@ -85,6 +91,10 @@ void mk_status(SLICE(name), SLICE(icon), SLICE(title), SLICE(detail), SLICE(acti
     item.menu = menu;
     [item.button performClick:nil];
     item.menu = nil;
+}
+- (void)suspend:(NSNotification *)note { sendEventToBlood(9,0); }
+- (void)applicationDidChangeScreenParameters:(NSNotification *)note {
+    if (item) sendEventToBlood(66,0);
 }
 - (void)wake:(NSNotification *)note {
     stopAudio();
@@ -106,14 +116,16 @@ void mk_status(SLICE(name), SLICE(icon), SLICE(title), SLICE(detail), SLICE(acti
     toggleItem.target = self;
     [menu addItemWithTitle:@"Check again" action:@selector(refresh:) keyEquivalent:@""].target = self;
     [menu addItem:NSMenuItem.separatorItem];
-    for (NSString *name in @[@"Inputs…", @"Black Box…"]) {
+    for (NSString *name in @[@"Inputs…", @"History…", @"Notch Studio…"]) {
         NSMenuItem *link = [menu addItemWithTitle:name action:@selector(navigate:) keyEquivalent:@""];
         link.target = self;
-        link.tag = [name hasPrefix:@"Inputs"] ? 13 : 14;
+        link.tag = [name hasPrefix:@"Inputs"] ? 13 : [name hasPrefix:@"Notch"] ? 15 : 14;
     }
     [menu addItemWithTitle:@"Settings…" action:@selector(show:) keyEquivalent:@","].target = self;
     [menu addItemWithTitle:@"Quit RAZ" action:@selector(terminate:) keyEquivalent:@"q"].target = NSApp;
     NSNotificationCenter *nc = NSWorkspace.sharedWorkspace.notificationCenter;
+    [nc addObserver:self selector:@selector(suspend:) name:NSWorkspaceWillSleepNotification object:nil];
+    [nc addObserver:self selector:@selector(suspend:) name:NSWorkspaceSessionDidResignActiveNotification object:nil];
     [nc addObserver:self selector:@selector(wake:) name:NSWorkspaceDidWakeNotification object:nil];
     [nc addObserver:self selector:@selector(wake:) name:NSWorkspaceSessionDidBecomeActiveNotification object:nil];
     sendEventToBlood(1, readOnly);
@@ -124,11 +136,68 @@ void mk_status(SLICE(name), SLICE(icon), SLICE(title), SLICE(detail), SLICE(acti
     return YES;
 }
 - (void)applicationWillTerminate:(NSNotification *)notification {
+    sendEventToBlood(9,0);
     quitting = true;
     stopAudio();
     restoreKeyboard();
+    if (riskAtExit) {
+        NSAlert *warning = [NSAlert new];
+        warning.messageText = @"Couldn’t verify microphone mute";
+        warning.informativeText = @"Borrowed Voice ended without a confirmed re-mute. Check the original microphone before continuing your call.";
+        [warning runModal];
+    }
 }
 @end
+
+// Feed the normal controller synthetic key edges and mock Core Audio data.
+// No run loop, global key, HID change, preferences or real audio device.
+static void checkLoan(void) {
+    if (!preview || readOnly) abort();
+    extern int32_t previewValue;
+    extern uint32_t previewDevice;
+    extern bool previewReject;
+    previewValue = 1;
+    sendEventToBlood(11,0);
+    sendEventToBlood(22,1);
+    sendEventToBlood(23,0);
+    for (int scenario=0; scenario<5; ++scenario) {
+        if (scenario==0 || scenario>=3) {
+            sendEventToBlood(4,1);
+            [NSThread sleepForTimeInterval:1.05];
+            sendEventToBlood(4,0);
+            if (previewValue!=1) abort();
+            sendEventToBlood(24,0);
+            sendEventToBlood(33,0);
+        }
+        [NSThread sleepForTimeInterval:.70];
+        sendEventToBlood(4,1);
+        if (previewValue!=0 || ![mockStatus isEqual:@"Unmuted"]) abort();
+        sendEventToBlood(4,1);
+        if (previewValue!=0) abort();
+        if (scenario==1) {
+            previewDevice = 78;
+            sendEventToBlood(2,0);
+            if (previewValue!=1) abort();
+            previewDevice = 77;
+            sendEventToBlood(2,0);
+        }
+        if (scenario==2) {
+            sendEventToBlood(8,0);
+            if (previewValue!=1) abort();
+        }
+        if (scenario==3) {
+            sendEventToBlood(9,0);
+            if (previewValue!=1) abort();
+        }
+        if (scenario==4) previewReject = true;
+        sendEventToBlood(4,0);
+        if (!previewReject && (previewValue!=1 || ![mockStatus isEqual:@"Muted"])) abort();
+    }
+    if (previewValue!=0 || ![mockStatus isEqual:@"Check inputs"]) abort();
+    sendEventToBlood(13,0);
+    snapshot(@"restore-warning");
+    fprintf(stderr,"Borrowed Voice simulation passed: release, handoff, timeout, suspension, rejected restore.\n");
+}
 
 extern uint64_t mappingHandle;
 void mk_run(uint64_t handle, uint64_t mapping, bool mock) {
@@ -143,14 +212,26 @@ void mk_run(uint64_t handle, uint64_t mapping, bool mock) {
         if (preview) {
             createSettings();
             sendEventToBlood(1, readOnly);
+            if (!readOnly && [NSProcessInfo.processInfo.arguments containsObject:@"--voice-test"]) {
+                checkLoan();
+                return;
+            }
             snapshot(@"general");
+            sendEventToBlood(28,0);
+            sendEventToBlood(34,0);
+            sendEventToBlood(34,0);
+            sendEventToBlood(15, 0);
+            snapshot(@"studio");
+            for (int i=1;i<=4;i++) {
+                sendEventToBlood(60+i,0);
+                snapshot([NSString stringWithFormat:@"scene-%d",i]);
+            }
+            sendEventToBlood(10,0);
             sendEventToBlood(28, 0);
             extern int32_t previewValue;
             previewValue = 1;
             sendEventToBlood(2, 0);
             snapshot(@"muted");
-            sendEventToBlood(41, 0);
-            sendEventToBlood(40, 0);
             previewValue = -2;
             sendEventToBlood(2, 0);
             snapshot(@"unsupported");
@@ -176,12 +257,16 @@ void mk_run(uint64_t handle, uint64_t mapping, bool mock) {
             sendEventToBlood(14, 0);
             snapshot(@"cleared");
             sendEventToBlood(15, 0);
-            snapshot(@"studio-pulse");
+            snapshot(@"studio-guard");
             if (!readOnly) {
-                sendEventToBlood(41, 0);
-                snapshot(@"studio-orbit");
-                sendEventToBlood(42, 0);
-                snapshot(@"studio");
+                sendEventToBlood(63,0);
+                [settings setContentSize:settings.contentMinSize];
+                snapshot(@"studio-small");
+                [settings setContentSize:settings.contentMaxSize];
+                snapshot(@"studio-wide");
+                [settings setContentSize:settings.contentMinSize];
+                sendEventToBlood(10, 0);
+                snapshot(@"overview-small");
             }
             return;
         }

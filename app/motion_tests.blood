@@ -1,0 +1,69 @@
+namespace raz
+
+test "camera stays clear before the icon and label arrive" {
+    let f = Vec.filled<f64>(3, 0.0)
+    for wide in [true,false] {
+        for ms in 0..duration(wide) {
+            motion(ms, false, hold_end(wide), mut f)
+            assert f[0] >= 0.0 && f[0] <= 1.0
+            assert f[1] >= 0.0 && f[1] <= 1.0
+            assert f[2] >= 0.0 && f[2] <= 6.0
+            if f[1] > 0.0 { assert f[0] > 0.83 }
+        }
+    }
+}
+
+test "both wings open once, hold and fully retract" {
+    let f = Vec.filled<f64>(3, 0.0)
+    for wide in [true,false] {
+        let last = 0.0
+        for t in 0..(duration(wide)+1) {
+            motion(t, false, hold_end(wide), mut f)
+            if t <= ENTER { assert f[0] >= last }
+            if t >= ENTER && t <= hold_end(wide) { assert f[0] == 1.0 && f[1] == 1.0 }
+            if t > hold_end(wide) { assert f[0] <= last }
+            last = f[0]
+        }
+        assert f[0] == 0.0 && f[1] == 0.0
+    }
+    assert duration(true) > duration(false)
+}
+
+test "Reduce Motion fades in place" {
+    let f = Vec.filled<f64>(3, 0.0)
+    for t in 0..duration(true) {
+        motion(t, true, hold_end(true), mut f)
+        assert f[0] == 1.0 && f[2] == 0.0
+    }
+    motion(duration(true), true, hold_end(true), mut f)
+    assert f[1] == 0.0
+}
+
+test "routine states use the sides, problems keep their explanation" {
+    let app = App { input: classify(4,0,4) }
+    for state in [State.Muted,State.Unmuted] {
+        app.input.state = state
+        assert !current_overlay(app).expanded
+        assert current_overlay(app).title == describe(state)
+    }
+    for state in [State.Missing,State.Unknown,State.Unsupported] {
+        app.input.state = state
+        assert current_overlay(app).expanded
+    }
+    app.input.state = .Muted
+    app.risk = true
+    assert current_overlay(app).expanded && current_overlay(app).tone == 2
+}
+
+test "new device status is never truncated with its name" {
+    let app = App { input: classify(8,1,8) }
+    for hide in [true,false] {
+        app.hide_name = hide
+        for state in [State.Unmuted,State.Muted,State.Unknown,State.Unsupported] {
+            app.input.state = state
+            let hud = route_overlay(app, "Long device name")
+            assert hud.expanded && hud.badge == describe(state)
+            assert hud.note.contains("Long device name") != hide
+        }
+    }
+}

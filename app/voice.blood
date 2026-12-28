@@ -1,0 +1,72 @@
+namespace raz
+
+// A loan belongs to a particular device lifetime, never "the current mic".
+// Only the explicit down edge may open it. Every exit has mute-only authority.
+priv const LOAN_MS: u32 = 10000
+
+priv fn loan_allowed(app: App, fresh: Input) -> bool {
+    !app.read_only && !app.guard && !app.risk && app.loan.id == 0 &&
+    app.key.phase is .Active && app.key.borrow && app.key.calibrated && app.key.held &&
+    app.input == fresh && fresh.epoch != 0 && fresh.state is .Muted && can_toggle(fresh)
+}
+
+priv fn same_device(a: Input, b: Input) -> bool {
+    a.id != 0 && a.id == b.id && a.epoch == b.epoch
+}
+
+priv fn restore_loan(original: Input) -> bool needs { Silence } {
+    let live = Silence.check(original.id)
+    if !same_device(original, live) { return false }
+    if live.state is .Muted { return true }
+    silence_checked(live) is .Muted
+}
+
+priv fn end_loan(mut app: App, reason: str, uncertain: bool) needs { Mac, Silence } {
+    if app.loan.id == 0 { return }
+    Mac.deadline(0)
+    let ok = restore_loan(app.loan)
+    app.loan = Input {}
+    if ok && !uncertain {
+        log_event(mut app, "mic.slash.fill", "Borrowed Voice ended", reason)
+    } else {
+        app.risk = true
+        app.key.borrow = false
+        app.key.phase = .Testing
+        app.key.calibrated = false
+        log_event(mut app, "exclamationmark.triangle", "Couldn’t confirm re-mute", "Check the original microphone")
+        Mac.recheck()
+    }
+}
+
+priv fn begin_loan(mut app: App) needs { Mac, Silence } {
+    let fresh = sample()
+    if !loan_allowed(app, fresh) {
+        app.notice = "Hold requires the same muted default input."
+        log_event(mut app, "hand.raised", "Borrowed Voice skipped", app.notice)
+        return
+    }
+    app.notice = ""
+    app.loan = fresh
+    Mac.deadline(LOAN_MS)
+    let ok = Mac.write(fresh.id, 0)
+    let after = sample()
+    if !confirmed(fresh, ok, after) {
+        // A successful write may still be in flight. An immediate read of
+        // the old value cannot prove the device will stay muted.
+        end_loan(mut app, "Opening the input was unconfirmed", ok)
+        return
+    }
+    log_event(mut app, "mic.fill", "Borrowed Voice started", mic_name(fresh.id))
+}
+
+priv fn invalid_loan(loan: Input, current: Input) -> bool {
+    loan.id != 0 && (!same_device(loan, current) || !(current.state is .Unmuted))
+}
+
+priv fn pause_control(mut key: Key) {
+    key.held = false
+    key.borrow = false
+    key.calibrated = false
+    key.measuring = false
+    if key.phase is .Active | .Detected { key.phase = .Testing }
+}

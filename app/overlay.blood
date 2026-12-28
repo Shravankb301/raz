@@ -1,0 +1,55 @@
+namespace raz
+
+priv struct Overlay {
+    icon: str
+    title: str
+    note: str
+    tone: u32
+    expanded: bool = false
+    badge: str = ""
+}
+
+priv fn current_overlay(app: App) -> Overlay {
+    Overlay { icon: emblem(app), title: headline(app), note: overlay_note(app), tone: tone(app),
+        expanded: tone(app) == 2 || !app.notice.is_empty() || app.loan.id != 0 }
+}
+
+priv fn device_label(app: App) -> str {
+    if app.hide_name { return "Default input" }
+    if find_mic(app.mics, app.input.id) is .Some(index) { return app.mics[index].name.clone() }
+    "Default input"
+}
+
+priv fn route_changed(old: Input, fresh: Input) -> bool {
+    old.id != 0 && fresh.id != 0 && fresh.id != std.u32.MAX &&
+        (old.id != fresh.id || (old.epoch != 0 && fresh.epoch != 0 && old.epoch != fresh.epoch))
+}
+
+// A handoff never inherits the last input's mute. Give the state its own
+// column so truncating a long route cannot hide an open input.
+priv fn route_overlay(app: App, old: str) -> Overlay {
+    if app.guard || app.risk || app.loan.id != 0 { return current_overlay(app) }
+    let state = describe(app.input.state)
+    let route = if app.hide_name { "Check your call’s microphone" } else { "$old → ${device_label(app)}" }
+    let safe = app.input.state is .Muted
+    Overlay { icon: if safe { "mic.slash.fill" } else { "exclamationmark.triangle" },
+        title: "Default input changed", badge: state, expanded: true, note: route, tone: if safe { 0 } else { 2 } }
+}
+
+priv fn flash(app: App, handoff: bool, old: str) needs { Mac } {
+    let hud = if handoff { route_overlay(app, old) } else { current_overlay(app) }
+    let pin = (app.notch && app.ghost) || app.loan.id != 0 || app.risk
+    Mac.flash(hud.icon, hud.title, hud.note, hud.badge, hud.tone, hud.expanded, pin, app.follow)
+}
+
+// These values never go to the status item, hardware or desktop HUD.
+priv fn scene_overlay(app: App) -> Overlay {
+    match app.scene {
+        1 => Overlay { icon: "mic.slash.fill", title: "Muted", note: "Demo · Default input", tone: 0 }
+        2 => Overlay { icon: "mic.fill", title: "Unmuted", note: "Demo · Default input", tone: 1 }
+        3 => Overlay { icon: "exclamationmark.triangle", title: "Default input changed", badge: "Unmuted", expanded: true,
+            note: if app.hide_name { "Demo · Device names hidden" } else { "Demo · AirPods → MacBook" }, tone: 2 }
+        4 => Overlay { icon: "checkmark.shield", title: "Inputs muted", note: "Demo · 3 of 3 inputs confirmed", tone: 3 }
+        _ => current_overlay(app)
+    }
+}

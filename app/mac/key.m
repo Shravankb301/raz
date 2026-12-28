@@ -23,7 +23,8 @@ void mk_unregister(void) {
 }
 
 bool mk_register(bool standard) {
-    if (preview || readOnly || hotkey) return false;
+    if (preview) return standard && !readOnly; // Simulate registration only.
+    if (readOnly || hotkey) return false;
     EventTypeSpec types[] = {{kEventClassKeyboard, kEventHotKeyPressed}, {kEventClassKeyboard, kEventHotKeyReleased}};
     if (InstallApplicationEventHandler(receiveKey, 2, types, NULL, &handler)) return false;
     EventHotKeyID key = {signature, ++generation};
