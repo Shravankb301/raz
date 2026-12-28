@@ -113,7 +113,7 @@ priv fn guard_detail(app: App) -> str {
 
 // Preserve failed default writes until a separate readback arrives.
 // Only the default is ever eligible for a two-way toggle.
-priv fn reconcile(mut app: App, retry: bool, keep_default: bool) needs { Mac, Silence } {
+priv fn reconcile(mut app: App, retry: bool, keep_default: bool, once: bool) needs { Mac, Silence } {
     let count = Mac.scan()
     let current = Mac.device()
     let next: Vec<Mic> = []
@@ -142,11 +142,11 @@ priv fn reconcile(mut app: App, retry: bool, keep_default: bool) needs { Mac, Si
             let note = if previous is .Missing { "$name · ${describe(input.state)}" } else { name.clone() }
             log_event(mut app, symbol(input.state), title, note)
         }
-        if should_guard(app.guard && !app.read_only, retry, input, previous, last, now) {
+        if should_guard((app.guard || once) && !app.read_only, retry, input, previous, last, now) {
             last = .Some(now)
             input.state = silence_checked(input)
             if input.state is .Muted {
-                log_event(mut app, "checkmark.shield", "Guard muted input", name)
+                log_event(mut app, "checkmark.shield", if once { "Aftercall muted input" } else { "Guard muted input" }, name)
             } else {
                 recheck = true
                 log_event(mut app, "exclamationmark.triangle", "Mute unconfirmed", name)

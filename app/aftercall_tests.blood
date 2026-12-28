@@ -1,0 +1,128 @@
+namespace raz
+
+test "Aftercall only recognizes desktop bundle IDs and their dotted helpers" {
+    assert belongs("us.zoom.xos", "us.zoom.xos")
+    assert belongs("com.granola.app.helper.Renderer", "com.granola.app")
+    assert belongs("com.electron.wispr-flow.accessibility-mac-app", "com.electron.wispr-flow")
+    assert !belongs("com.granola.application", "com.granola.app")
+    assert !belongs("us.zoom.xos123", "us.zoom.xos")
+    assert !belongs("", "anomaly.hex")
+    assert !belongs("com.apple.Safari", "")
+}
+
+test "a deadline needs a preceding overlap and continuing Granola input" {
+    let watch = Aftercall { enabled: true }
+    for signal in [0u32, CALL, VOICE_ACTIVE, UNAVAILABLE] {
+        assert advance(advance(watch, signal, false), VOICE_ACTIVE, true).phase is .Idle
+    }
+    watch = advance(watch, BOTH, false)
+    assert watch.phase is .Together
+    watch = advance(watch, VOICE_ACTIVE, false)
+    assert watch.phase is .Waiting
+    assert advance(watch, VOICE_ACTIVE, false) == watch
+    watch = advance(watch, VOICE_ACTIVE, true)
+    assert watch.phase is .Alert
+    assert advance(watch, VOICE_ACTIVE, true) == watch
+    watch.phase = .Dismissed
+    assert advance(watch, VOICE_ACTIVE, true) == watch
+    assert advance(watch, BOTH, false).phase is .Together
+    assert GRACE_MS == 10000
+}
+
+test "a new call, stopped input, read error or disabled observer cancels a pending alert" {
+    let waiting = Aftercall { enabled: true, signal: VOICE_ACTIVE, phase: .Waiting }
+    for signal in [0u32, CALL, BOTH, UNAVAILABLE] {
+        for expired in [true, false] {
+            let watch = advance(waiting, signal, expired)
+            assert !(watch.phase is .Alert)
+            assert !(advance(watch, VOICE_ACTIVE, true).phase is .Alert)
+        }
+    }
+    let disabled = Aftercall {}
+    assert advance(disabled, BOTH, false) == disabled
+    assert advance(disabled, VOICE_ACTIVE, true) == disabled
+}
+
+test "Aftercall does not supersede a loan, mute failure, guard, or read-only mode" {
+    let app = App { after: Aftercall { enabled: true, signal: VOICE_ACTIVE, phase: .Alert } }
+    assert can_alert(app)
+    app.loan = classify(9,0,9)
+    assert !can_alert(app)
+    app.loan = Input {}
+    app.guard = true
+    assert !can_alert(app)
+    app.guard = false
+    app.risk = true
+    assert !can_alert(app)
+    app.risk = false
+    app.notice = "Unconfirmed"
+    assert !can_alert(app)
+    app.notice = ""
+    app.read_only = true
+    assert !can_alert(app)
+    assert safe_action(16) && safe_action(45)
+    for action in [40u32,41,42,43,44,46,48,49,50,51,52,102,152] { assert !safe_action(action) }
+    assert overlay_hold(alert_overlay(presets(), true).tone, true) > hold_end(true)
+}
+
+test "alert actions appear after labels and disappear before collapse" {
+    let f = Vec.filled<f64>(3, 0.0)
+    for reduced in [false, true] {
+        for t in 0..(end_ms(4,true)+1) {
+            motion(t, reduced, overlay_hold(4,true), mut f)
+            let a = action_opacity(t, reduced)
+            assert a >= 0.0 && a <= 1.0 && a <= f[1]
+            if t == 0 || t == end_ms(4,true) { assert a == 0.0 }
+            if t >= entry_ms(4) && t <= overlay_hold(4,true) { assert a == 1.0 }
+        }
+    }
+}
+
+test "a replacement recorder never inherits a pending or live alert" {
+    let list = presets()
+    list[0].input = 100
+    list[1].input = 300
+    assert overlap(mut list, true) == BOTH
+    list[0].input = 0
+    assert overlap(mut list, true) == VOICE_ACTIVE
+    list[1].input = 301
+    assert overlap(mut list, true) == 0
+    assert voice_count(list) == 0
+}
+
+test "several calls share a single deadline and late dictation never joins it" {
+    let list = presets()
+    list[2].selected = true
+    list[3].selected = true
+    list[5].selected = true
+    for i in [0u64,1,2,5] { list[i].input = 10+i.to_u32() }
+    assert overlap(mut list, true) == BOTH
+    list[0].input = 0
+    assert overlap(mut list, true) == BOTH
+    list[5].input = 0
+    assert overlap(mut list, true) == VOICE_ACTIVE
+    assert alert_overlay(list, false).title == "2 apps still using the mic"
+    list[3].input = 88
+    list[1].input = 0
+    assert overlap(mut list, true) == VOICE_ACTIVE
+    assert voice_count(list) == 1
+    let hud = alert_overlay(list, false)
+    assert hud.title.contains("Wispr Flow") && hud.note.contains("Teams")
+    assert !hud.note.contains("Zoom")
+    list[2].input = 0
+    assert overlap(mut list, true) == 0
+}
+
+test "standalone dictation and missing observations cannot cause alerts" {
+    let list = presets()
+    list[2].selected = true
+    list[2].input = 48
+    assert overlap(mut list, true) == 0
+    list[0].input = 12
+    assert overlap(mut list, true) == BOTH
+    assert overlap(mut list, false) == UNAVAILABLE
+    list[0].input = 0
+    assert overlap(mut list, true) == 0
+    list[0].selected = false
+    assert !ready(list)
+}

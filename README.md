@@ -4,7 +4,7 @@
 
 Apple Silicon · macOS 15+ · [Latest published release and installation notes](https://github.com/Shravankb301/raz/releases/latest)
 
-## RAZ 3.0
+## RAZ 4.0 · Aftercall
 
 Press the microphone key on your Mac to mute or unmute the default input. RAZ is a native menu-bar app for Apple Silicon, written in [Blood](https://blood-lang.org/). It takes its name from [רָז](https://biblehub.com/hebrew/7328.htm), Aramaic for “secret” or “mystery.”
 
@@ -17,6 +17,35 @@ Press the microphone key on your Mac to mute or unmute the default input. RAZ is
 Open the [latest DMG](https://github.com/Shravankb301/raz/releases/latest/download/RAZ.dmg), drag RAZ to Applications and eject the disk image. Quit any older copy before opening RAZ. No separate runtime is required.
 
 The release is ad-hoc signed and has no Apple notarization. macOS may block the first launch. Review [Apple’s guidance](https://support.apple.com/en-us/102445) before deciding whether to open it. Test the [microphone key](#set-up-the-microphone-key) outside a call.
+
+### Aftercall · Watch for lingering microphone activity
+
+![A simulated Aftercall warning unfolds from the notch](docs/aftercall.gif)
+
+Open [Aftercall](docs/aftercall.png) in the menu bar or sidebar. **Replay** plays a sample in the settings window. Its buttons are for display only. **Aftercall alerts** starts off. Enabling it saves the preference locally. It works independently of the microphone key. Read-only sessions skip observation.
+
+Use **Edit** next to either group to choose apps. Zoom and Granola are preselected. You can watch several apps at once.
+
+| Group | Built-in choices |
+| --- | --- |
+| Call apps | Zoom, Teams, Slack, Discord, Chrome |
+| [Voice apps](docs/aftercall-voice-apps.png) | Granola, Wispr Flow, Hex, Superwhisper |
+
+To add [Wispr Flow](docs/aftercall-flow.png), choose **Voice apps → Edit → Wispr Flow → Done** and enable **Aftercall alerts**. To add another desktop app, click **Choose…** in the appropriate group and select its application bundle. RAZ stores custom app names, bundle IDs and group choices in local preferences. Each app belongs to one group. Use **Remove** to forget a custom app. There is room for 23 custom apps alongside the nine presets.
+
+When a selected call app and a selected voice app both have active input, Aftercall watches for the last call app to release the mic. Ten seconds later it checks which overlapping voice apps still have active input. You get one warning for those apps together. Dictation started after the call does not join the alert. If you use [Flow for dictation and meetings](https://docs.wisprflow.ai/articles/8884408990), RAZ cannot distinguish those modes.
+
+A new call input, failed observation, changing the selection, sleep or switching sessions cancels the pending check. If a voice app stops or its input process is replaced, it drops out of the current warning. Apps may use different helper processes across versions. Check both activity rows on your Mac before relying on an app pairing.
+
+The alert stays at the top of the display for about nine seconds. The menu and Aftercall page keep the warning available while the condition persists. Mute Guard, a temporary unmute or an unresolved mute error takes priority over the notch warning. Turning off notch animations leaves the menu, settings and History available.
+
+- **Dismiss** hides the warning for this overlap.
+- **Review** brings the running voice app forward. When several are active, it opens the Aftercall list with a **Show** button for each app. Check or stop transcription in the app itself.
+- **Mute inputs** makes one attempt to mute each supported input, then checks each result. **Check inputs** means coverage is incomplete. This leaves Guard unchanged and never unmutes a device. It does not stop transcription, block system audio or affect another computer.
+
+RAZ checks [Core Audio process input activity](https://developer.apple.com/documentation/coreaudio/audiohardwareprocess/isrunninginput) locally. It reads audio process bundle identifiers to match your selections, then subscribes to their input changes. It never opens an audio stream or reads meeting notes. No calendar, Accessibility or microphone recording permission is needed by Aftercall.
+
+**Limits.** Active input cannot establish whether audio was saved, whether a meeting ended or whether an app is muted. A device change or an audio settings test can cause an alert. For browser calls, choose the browser as a call app. RAZ sees the entire browser and cannot identify a specific meeting tab. Unidentified helpers, very brief transitions, missing notifications, system-audio-only capture and back-to-back meetings where a call app holds the mic can be missed. **Not detected** means RAZ did not observe that app using input. If activity is unavailable, choose **Check again**. Verify transcription in your voice app before starting a private conversation.
 
 ### Notch Studio
 
@@ -53,7 +82,7 @@ A test press cannot guarantee future delivery of release events. The timeout dep
 
 ### History
 
-[History](docs/timeline.png) shows the latest 48 session events, including device names, timestamps, mute changes, Guard results and accepted key actions. This history stays in memory and clears on quit or when you select **Clear**. The timeline cannot establish what a call transmitted.
+[History](docs/timeline.png) shows the latest 48 session events, including device names, timestamps, mute changes, Aftercall warnings, Guard results and accepted key actions. This history stays in memory and clears on quit or when you select **Clear**. The timeline cannot establish what a call transmitted.
 
 ## Build and run
 
@@ -63,9 +92,9 @@ Use macOS 15+ on Apple Silicon with Apple's Xcode Command Line Tools. From this 
 make setup    # skip if .build/blood/bin/blood is already installed
 make verify   # check, lint, release tests, build, sign, render previews, inspect
 make run      # launch dist/RAZ.app
-make simulation # run a simulated Borrowed Voice session
-make animation # render the mock HUD to .build/previews/wings.gif
-make dmg      # build and checksum dist/RAZ-3.0-arm64.dmg
+make simulation # simulate Aftercall and Borrowed Voice
+make animation # render wings.gif and aftercall.gif in .build/previews
+make dmg      # build and checksum dist/RAZ-4.0-arm64.dmg
 ```
 
 `make setup` uses the [official installer](https://blood-lang.org/install.sh) to download Blood 0.0.25 and verify the archive checksum. The compiler and caches stay in `.build`. The first verification fetches Blood’s official test-only `verify` package pinned in `app/package.lock`. No shell profile changes are needed. Edit the sources in `app/`. To keep Blood’s cache outside its compilation checkout, `Tools/blood` refreshes a disposable Git checkout in `.build/source/` before each command.
@@ -119,8 +148,8 @@ RAZ listens for inventory, default input and Core Audio service changes, plus mu
 * `make test` runs Blood release tests with pure data and in-memory services. These cover state transitions, held keys, stale input, rejected writes, Guard decisions, timeline wraparound, animation bounds, HID encoding, remap verification and cleanup conflicts.
 * The [finite model](app/guardian_tests.blood) uses Blood’s `verify` library to explore two device IDs, changing observations, Guard on and off, read-only mode and accepted or rejected writes. It checks the production toggle and acknowledgment predicates. The proof applies only to this model. Hardware behavior, timing, the native bridge and actual silence remain outside its scope.
 * `make preview` renders simulated settings pages to `.build/previews/` without a status item, audio hardware or key registration. The [Key setup preview](docs/keyboard.png) shows both keyboard modes.
-* `make simulation` exercises the app controller with synthetic key edges, a mock key registration and in-memory inputs. It checks release, a mid-hold device switch, timeout handling, suspension and rejected restoration. It does not exercise the physical key or OS timer delivery.
-* `make inspect` briefly reads real input devices, mute controls and keyboard table. No audio stream, writes or key registration. Recognizing the table only verifies its format.
+* `make simulation` injects Zoom, Wispr Flow, Granola and custom app input changes and deadline events into Aftercall. It checks cancellations, wake, stale actions, dismissal and rejected writes with mock devices. It also exercises the app controller with synthetic key edges, a mock key registration and in-memory inputs. It checks release, a mid-hold device switch, timeout handling, suspension and rejected restoration. It does not exercise the physical key or OS timer delivery.
+* `make inspect` briefly reads real input devices, mute controls, the keyboard table and Core Audio process metadata, then detaches listeners. No audio stream, writes or key registration. Recognizing the table only verifies its format.
 
 ### Manual verification off-call
 
@@ -132,10 +161,19 @@ RAZ listens for inventory, default input and Core Audio service changes, plus mu
 6. With Guard off, follow the Borrowed Voice steps. Test a short hold, a hold past the deadline and changing the default mid-hold. Check the original and new inputs independently. Confirm the timeout disarms control. Quit normally and check remap cleanup.
 7. Try the four simulated scenes. Compare the simulated labels to the live menu, test Keep status visible with a second monitor and confirm that hidden device names stay hidden across a handoff.
 
+### Verify Aftercall with the desktop apps
+
+1. With no sensitive audio present, use a private Zoom test meeting and a disposable Granola note. Enable Aftercall and verify both activity rows show **Active**. Use a test meeting where everyone has agreed to transcription.
+2. Leave Zoom with Granola still using input. If Granola stops on its own, no warning should appear. If it remains active for 10 seconds, expect one alert. Check that the microphone state is unchanged and **Review** brings Granola forward.
+3. Repeat and stop transcription within 10 seconds or rejoin Zoom. Check that the warning is canceled. Test **Dismiss**, a non-notched display and Reduce Motion.
+4. Off-call, test **Mute inputs** only when ready for a device change. Verify each input with a local meter, check that unsupported inputs produce **Check inputs**, and restore your preferred devices manually.
+5. Enable Wispr Flow and repeat with a short dictation that ends before the countdown. Then start a fresh dictation after leaving the call. Neither should produce a Flow alert. If two selected voice apps remain active from the call, verify a single alert and both names under **Review**.
+6. Choose another installed app, check that the selection survives relaunch, and remove it. Confirm its input no longer participates in alerts.
+
 ## Implementation
 
 [Blood](https://blood-lang.org/) is **early pre-alpha**. The [official project](https://github.com/anomalyco/blood) warns of breaking changes before 1.0 and known ownership-checker gaps. Keep the compiler pinned, review the [FFI guide](https://github.com/anomalyco/blood/blob/v0.0.25/docs/guide/ffi.md) when upgrading and rerun verification.
 
-The entry point, state, mute decisions, key lifecycle, HID commands and verification, Guard policy, timeline, temporary unmute policy, handoff decisions, motion curves, overlay timing, settings declarations and tests are Blood. Objective-C in `app/mac` adapts AppKit, Core Audio, Carbon and dispatch queues. AppKit receives copied UI strings. The app is event-driven without continuous polling or audio processing. `Tools/icon.m` generates bundle artwork at build time.
+The entry point, state, mute decisions, key lifecycle, HID commands and verification, Guard policy, Aftercall app matching and transitions, timeline, temporary unmute policy, handoff decisions, motion curves, overlay timing, settings declarations and tests are Blood. Objective-C in `app/mac` adapts AppKit, Core Audio, Carbon and dispatch queues. AppKit receives copied UI strings. The app is event-driven without continuous polling or audio processing. `Tools/icon.m` generates bundle artwork at build time.
 
 Blood computes the motion curves and AppKit draws the panel using system fonts and symbols. The panel sleeps through the still portion of each animation, then releases its timer. With **Keep status visible** on, the label stays still. Studio replays stop after one pass.

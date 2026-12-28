@@ -4,17 +4,19 @@
 #import <ImageIO/ImageIO.h>
 int main(void) {
     @autoreleasepool {
-        NSURL *file = [NSURL fileURLWithPath:@"wings.gif"];
-        CGImageDestinationRef out = CGImageDestinationCreateWithURL((__bridge CFURLRef)file, CFSTR("com.compuserve.gif"),48,NULL);
+        BOOL after = [NSProcessInfo.processInfo.arguments containsObject:@"--aftercall"];
+        NSURL *file = [NSURL fileURLWithPath:after ? @"aftercall.gif" : @"wings.gif"];
+        CGImageDestinationRef out = CGImageDestinationCreateWithURL((__bridge CFURLRef)file, CFSTR("com.compuserve.gif"),after ? 14 : 48,NULL);
         if (!out) return 1;
         CGImageDestinationSetProperties(out, (__bridge CFDictionaryRef)@{
             (id)kCGImagePropertyGIFDictionary:@{(id)kCGImagePropertyGIFLoopCount:@0}
         });
-        for (int tone=0; tone<4; tone++) {
-            int end = tone==2 ? 2600 : 1200;
+        for (int tone=after ? 4 : 0; tone<(after ? 5 : 4); tone++) {
+            int enter = after ? 320 : 240;
+            int end = after ? 9000 : tone==2 ? 2600 : 1200;
             for (int ms=0; ms<=end+200; ms+=40) @autoreleasepool {
                 // Match the native still interval without storing duplicate frames.
-                if (ms > 240 && ms <= end) continue;
+                if (ms > enter && ms <= end) continue;
                 NSString *path = [NSString stringWithFormat:@"wings-%d-%04d.png",tone,ms];
                 NSImage *image = [[NSImage alloc] initWithContentsOfFile:path];
                 if (!image) abort();
@@ -36,7 +38,7 @@ int main(void) {
                 [image drawInRect:area];
                 NSGraphicsContext.currentContext = nil;
                 CGImageDestinationAddImage(out,rep.CGImage,(__bridge CFDictionaryRef)@{
-                    (id)kCGImagePropertyGIFDictionary:@{(id)kCGImagePropertyGIFDelayTime:ms==240 ? @((end-200)/1000.) : ms==end+200 ? @.36 : @.04}
+                    (id)kCGImagePropertyGIFDictionary:@{(id)kCGImagePropertyGIFDelayTime:ms==enter ? @(after ? 2.4 : (end-200)/1000.) : ms==end+200 ? @.36 : @.04}
                 });
             }
         }

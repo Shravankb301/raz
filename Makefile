@@ -45,15 +45,17 @@ preview: build
 
 simulation: build
 	mkdir -p .build/simulation
+	cd .build/simulation && "../../$(BIN)" --preview --after-test
 	cd .build/simulation && "../../$(BIN)" --preview --voice-test
 
 animation: build
 	mkdir -p .build/previews
 	xcrun clang -fobjc-arc -framework AppKit -framework ImageIO Tools/animation.m -o .build/animation
-	cd .build/previews && "../../$(BIN)" --preview --frames && ../animation
+	cd .build/previews && "../../$(BIN)" --preview --frames && ../animation && ../animation --aftercall
 
 inspect: build
 	"$(BIN)" --inspect
+	"$(BIN)" --inspect-aftercall
 
 verify: check test preview simulation inspect
 

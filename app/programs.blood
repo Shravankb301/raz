@@ -1,0 +1,122 @@
+namespace raz
+
+// Stable order for the preview fixtures. Only selected entries get listeners.
+priv struct Program {
+    name: str
+    bundle: str
+    alternate: str = ""
+    call: bool = false
+    custom: bool = false
+    selected: bool = false
+    input: u32 = 0
+    shared: u32 = 0
+}
+
+priv fn presets() -> Vec<Program> {
+    [
+        Program { name: "Zoom", bundle: "us.zoom.xos", call: true, selected: true },
+        Program { name: "Granola", bundle: "com.granola.app", selected: true },
+        Program { name: "Wispr Flow", bundle: "com.electron.wispr-flow", alternate: "com.wispr.flowapp" },
+        Program { name: "Hex", bundle: "anomaly.hex" },
+        Program { name: "Superwhisper", bundle: "com.superduper.superwhisper" },
+        Program { name: "Teams", bundle: "com.microsoft.teams2", call: true },
+        Program { name: "Slack", bundle: "com.tinyspeck.slackmacgap", call: true },
+        Program { name: "Discord", bundle: "com.hnc.Discord", call: true },
+        Program { name: "Chrome", bundle: "com.google.Chrome", call: true }
+    ]
+}
+
+// Match an exact app or its dotted helpers. Do not match unrelated prefixes.
+@export("mk_belongs")
+pub fn belongs(bundle: [u8], root: [u8]) -> bool {
+    if root.len() == 0 || bundle.len() < root.len() { return false }
+    for i in 0..root.len() {
+        if bundle[i] != root[i] { return false }
+    }
+    bundle.len() == root.len() || bundle[root.len()] == 46
+}
+
+priv fn extra_field(index: u32, field: u32) -> str needs { Mac } {
+    let buffer = Vec.filled<u8>(512, 0)
+    let n = Mac.extra(index, field, mut buffer)
+    if n == 0 || n > buffer.len() { return "" }
+    std.text.from_utf8(buffer.slice(0, n)) ?? ""
+}
+
+priv fn load_programs(mut app: App) needs { Mac } {
+    let list = presets()
+    let index: u32 = 0
+    while list.len() < 32 {
+        let bundle = extra_field(index, 0)
+        if bundle.is_empty() { break }
+        let name = extra_field(index, 1)
+        let call = extra_field(index, 2) == "call"
+        list.push(Program { name: move name, bundle: move bundle, call, custom: true, selected: true })
+        index += 1
+    }
+    for i in 0..list.len() {
+        let enabled = Mac.slot(i.to_u32(), list[i].bundle, list[i].alternate, list[i].selected, list[i].custom)
+        list[i].selected = enabled
+    }
+    app.programs = move list
+}
+
+priv fn selected_names(list: Vec<Program>, call: bool, active: bool) -> str {
+    let names = ""
+    for item in list {
+        if !item.selected || item.call != call || (active && item.shared == 0) { continue }
+        if !names.is_empty() { names.push(", ") }
+        names.push(item.name)
+    }
+    names
+}
+
+priv fn ready(list: Vec<Program>) -> bool {
+    let calls = false
+    let voices = false
+    for item in list {
+        if item.selected {
+            if item.call { calls = true } else { voices = true }
+        }
+    }
+    calls && voices
+}
+
+// Only voice processes already active when the last call app lets go
+// can survive the grace period. New dictation and restarts cannot join.
+priv fn overlap(mut list: Vec<Program>, valid: bool) -> u32 {
+    let calls = false
+    for item in list {
+        if item.selected && item.call && item.input != 0 { calls = true }
+    }
+    let voices = false
+    for i in 0..list.len() {
+        let input = list[i].input
+        if !valid || !list[i].selected { list[i].shared = 0 }
+        else if calls { list[i].shared = input }
+        else if !list[i].call && input != list[i].shared { list[i].shared = 0 }
+        if !list[i].call && list[i].shared != 0 { voices = true }
+    }
+    if !valid { return UNAVAILABLE }
+    if calls { return if voices { BOTH } else { CALL } }
+    if voices { VOICE_ACTIVE } else { 0 }
+}
+
+priv fn program_editor(app: App) needs { Mac } {
+    let call = app.edit_group == 1
+    Mac.group("")
+    Mac.row(if call { "video" } else { "waveform" }, if call { "Call apps" } else { "Voice apps" },
+        if call { "Browser activity includes every tab." } else { "Choose note takers and dictation apps." }, "Done", 16, BUTTON, true)
+    Mac.group("Watch for microphone activity")
+    for i in 0..app.programs.len() {
+        let item = app.programs[i]
+        if item.call != call { continue }
+        let icon = if call { "video" } else { "waveform" }
+        if item.custom {
+            Mac.row(icon, item.name, item.bundle, "Remove", 100+i.to_u32(), BUTTON, true)
+        } else {
+            Mac.row(icon, item.name, "", "", 100+i.to_u32(), toggle_style(item.selected), true)
+        }
+    }
+    Mac.row("plus.circle", "Other Mac app", "Choose an installed application.", "Choose…", 51, BUTTON, app.programs.len() < 32)
+}

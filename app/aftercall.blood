@@ -1,0 +1,214 @@
+namespace raz
+
+priv const CALL: u32 = 1
+priv const VOICE_ACTIVE: u32 = 2
+priv const BOTH: u32 = 3
+priv const UNAVAILABLE: u32 = 4
+priv const GRACE_MS: u32 = 10000
+
+@derive(Copy, Eq, Show)
+priv enum Watch { Idle, Together, Waiting, Alert, Dismissed, Reviewed }
+
+@derive(Copy, Eq, Show)
+priv struct Aftercall {
+    enabled: bool = false
+    signal: u32 = UNAVAILABLE
+    phase: Watch = .Idle
+    open_failed: bool = false
+}
+
+// A deadline is a request for a fresh observation, never evidence itself.
+// The bridge cancels the old timer whenever we leave Waiting.
+priv fn advance(watch: Aftercall, signal: u32, elapsed: bool) -> Aftercall {
+    if !watch.enabled { return Aftercall {} }
+    let next = Aftercall { enabled: true, signal }
+    if signal == BOTH { next.phase = .Together }
+    if signal == VOICE_ACTIVE {
+        next.phase = match watch.phase {
+            .Together => .Waiting
+            .Waiting => if elapsed { .Alert } else { .Waiting }
+            .Alert => .Alert
+            .Dismissed => .Dismissed
+            .Reviewed => .Reviewed
+            _ => .Idle
+        }
+        next.open_failed = watch.open_failed && next.phase is .Alert
+    }
+    next
+}
+
+priv fn voice_count(list: Vec<Program>) -> u32 {
+    let count: u32 = 0
+    for item in list {
+        if !item.call && item.shared != 0 { count += 1 }
+    }
+    count
+}
+
+priv fn alert_overlay(list: Vec<Program>, demo: bool) -> Overlay {
+    let name = "Voice app"
+    let source = "Call app"
+    let calls: u32 = 0
+    for item in list {
+        if !item.selected || (!demo && item.shared == 0) { continue }
+        if item.call {
+            source = item.name.clone()
+            calls += 1
+        } else { name = item.name.clone() }
+    }
+    let n = voice_count(list)
+    let title = if !demo && n > 1 { "$n apps still using the mic" } else { "$name input still active" }
+    let note = if !demo && calls > 1 { "Call apps stopped using the mic" } else { "$source stopped using the mic" }
+    Overlay { icon: "waveform", title, note, tone: 4, expanded: true }
+}
+
+priv fn review_program(mut app: App, action: u32) needs { Mac } {
+    if action == 43 && voice_count(app.programs) > 1 {
+        app.edit_group = 0
+        app.page = 16
+        Mac.review()
+        close_alert(app)
+        return
+    }
+    for i in 0..app.programs.len() {
+        let item = app.programs[i]
+        if item.call || item.shared == 0 || (action != 43 && action != 150+i.to_u32()) { continue }
+        app.after.open_failed = !Mac.show_app(item.bundle) &&
+            (item.alternate.is_empty() || !Mac.show_app(item.alternate))
+        if app.after.open_failed {
+            app.edit_group = 0
+            app.page = 16
+            Mac.review()
+        }
+        close_alert(app)
+        return
+    }
+}
+
+priv fn can_alert(app: App) -> bool {
+    app.after.phase is .Alert && !app.read_only && !app.risk && app.loan.id == 0 &&
+        !app.guard && app.notice.is_empty()
+}
+
+priv fn close_alert(app: App) needs { Mac } {
+    if Mac.clear_alert() && app.ghost && app.notch { flash(app, false, "") }
+}
+
+priv fn reset_watch(mut app: App, enabled: bool) needs { Mac } {
+    Mac.wait_after(0)
+    Mac.activity(false)
+    for i in 0..app.programs.len() {
+        app.programs[i].input = 0
+        app.programs[i].shared = 0
+    }
+    app.after = Aftercall { enabled }
+    close_alert(app)
+}
+
+priv fn reload_programs(mut app: App) needs { Mac } {
+    let enabled = app.after.enabled
+    reset_watch(mut app, enabled)
+    load_programs(mut app)
+    if !app.suspended { refresh_watch(mut app, false) }
+    return
+}
+
+priv fn refresh_watch(mut app: App, elapsed: bool) -> bool needs { Mac } {
+    let old = app.after
+    if !old.enabled || !ready(app.programs) { return false }
+    let valid = Mac.activity(true)
+    let changed = false
+    let previous = voice_count(app.programs)
+    for i in 0..app.programs.len() {
+        let input = if valid && app.programs[i].selected { Mac.recorder(i.to_u32()) } else { 0 }
+        if app.programs[i].input != input { changed = true }
+        app.programs[i].input = input
+    }
+    let signal = overlap(mut app.programs, valid)
+    app.after = advance(old, signal, elapsed)
+    if app.after == old {
+        if old.phase is .Alert && previous != voice_count(app.programs) { close_alert(app) }
+        return changed
+    }
+    if old.phase != app.after.phase {
+        if old.phase is .Waiting { Mac.wait_after(0) }
+        if old.phase is .Alert { close_alert(app) }
+        if app.after.phase is .Waiting { Mac.wait_after(GRACE_MS) }
+        if app.after.phase is .Alert {
+            let hud = alert_overlay(app.programs, false)
+            let names = selected_names(app.programs, false, true)
+            log_event(mut app, hud.icon, hud.title, "$names · ${hud.note}")
+            if app.notch && can_alert(app) {
+                Mac.flash(hud.icon, hud.title, hud.note, "", hud.tone, true, false, app.follow)
+            }
+        }
+    }
+    true
+}
+
+priv fn watch_summary(watch: Aftercall) -> str {
+    if !watch.enabled { return "Local only" }
+    if watch.signal == UNAVAILABLE { return "Activity unavailable" }
+    match watch.phase {
+        .Together => "Call and voice inputs active"
+        .Waiting => "Waiting 10 seconds"
+        .Alert | .Reviewed => "Voice input still active"
+        .Dismissed => "Alert dismissed"
+        _ => "Watching for overlap"
+    }
+}
+
+priv fn group_row(app: App, call: bool) needs { Mac } {
+    let names = selected_names(app.programs, call, false)
+    Mac.row(if call { "video" } else { "waveform" }, if call { "Call apps" } else { "Voice apps" },
+        if names.is_empty() { "Choose at least one app" } else { names.clone() }, "Edit", if call { 49 } else { 50 }, BUTTON, !app.read_only)
+}
+
+priv fn aftercall_page(app: App) needs { Mac } {
+    if app.edit_group != 0 {
+        program_editor(app)
+        return
+    }
+    let watch = app.after
+    let hud = alert_overlay(app.programs, !(watch.phase is .Alert))
+    if watch.phase is .Alert {
+        Mac.group("")
+        Mac.row("waveform", hud.title, if watch.open_failed { "Couldn’t show the app. Check it manually." } else { hud.note.clone() },
+            "Dismiss", 42, BUTTON, true)
+        for i in 0..app.programs.len() {
+            let item = app.programs[i]
+            if !item.call && item.shared != 0 {
+                Mac.row("mic", item.name, "Input still active", "Show", 150+i.to_u32(), BUTTON, true)
+            }
+        }
+        if can_alert(app) {
+            Mac.row("mic.slash", "Mute supported inputs", "One-time action. System audio is unaffected.", "Mute inputs", 44, BUTTON, true)
+        }
+        Mac.group("Settings")
+    } else if watch.phase is .Reviewed {
+        Mac.hero(if covered(app) { "checkmark.shield" } else { "exclamationmark.triangle" },
+            guard_title(app), guard_detail(app), if covered(app) { 3 } else { 2 }, "Inputs", 13)
+        Mac.group("Settings")
+    } else {
+        Mac.studio(hud.icon, hud.title, hud.note, "", hud.tone, true, 5, app.play)
+        Mac.group("")
+    }
+    let configured = ready(app.programs)
+    Mac.row("bell", "Aftercall alerts", if configured { "Warn if a voice app keeps the mic 10s after calls stop." }
+        else { "Choose a call app and a voice app to watch." }, "", 40, toggle_style(watch.enabled), !app.read_only && (configured || watch.enabled))
+    group_row(app, true)
+    group_row(app, false)
+    if !app.notch {
+        Mac.row("macbook", "Notch alerts are off", "Warnings still appear in RAZ and History.", "Notch Studio", 15, BUTTON, true)
+    }
+    if watch.enabled && configured {
+        Mac.group("Microphone activity")
+        for item in app.programs {
+            if !item.selected { continue }
+            let active = item.input != 0
+            let label = if watch.signal == UNAVAILABLE { "Unknown" } else if active { "Active" } else { "Not detected" }
+            Mac.row(if item.call { "video" } else { "waveform" }, item.name, "", label, 0, if active { 13 } else { 9 }, false)
+        }
+        Mac.row("lock", watch_summary(watch), "Input activity can’t confirm recording or a meeting ending.", "Check again", 41, BUTTON, true)
+    }
+}

@@ -5,15 +5,17 @@ NSWindow *settings;
 static uint64_t model;
 static NSStatusItem *item;
 static NSMenu *menu;
-static NSMenuItem *stateLine, *deviceLine, *toggleItem, *detailLine;
+static NSMenuItem *afterItem, *stateLine, *deviceLine, *toggleItem, *detailLine;
 static bool directClick, quitting, riskAtExit;
 static NSString *mockStatus;
+static bool mockAlert;
+static NSString *mockAlertTitle;
 
 void sendEventToBlood(uint32_t action, uint32_t value) {
     if (!quitting) mk_event(model, action, value);
 }
 
-static NSString *prefName(uint32_t i) { return i == 5 ? @"FollowPointer" : i == 4 ? @"GhostStrip" : i == 3 ? @"HideDeviceName" : i == 2 ? @"ShowNotch" : i ? @"DirectClick" : @"ShowText"; }
+static NSString *prefName(uint32_t i) { return i == 6 ? @"Aftercall" : i == 5 ? @"FollowPointer" : i == 4 ? @"GhostStrip" : i == 3 ? @"HideDeviceName" : i == 2 ? @"ShowNotch" : i ? @"DirectClick" : @"ShowText"; }
 uint64_t mk_clock(void) {
     return (uint64_t)(NSDate.date.timeIntervalSince1970 * 1000);
 }
@@ -28,6 +30,11 @@ void mk_open(uint32_t page) {
     NSString *link = page == 30 ? @"x-apple.systempreferences:com.apple.Sound-Settings.extension?input"
                                 : @"x-apple.systempreferences:com.apple.Keyboard-Settings.extension";
     if (!preview && ![NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:link]]) NSBeep();
+}
+
+void mk_alert_menu(SLICE(title)) {
+    if (preview) { mockAlert = titleLen != 0; mockAlertTitle = STR(title); }
+    afterItem.title = titleLen ? [NSString stringWithFormat:@"Aftercall · %@…", STR(title)] : @"Aftercall…";
 }
 
 void mk_status(SLICE(name), SLICE(icon), SLICE(title), SLICE(detail), SLICE(action), bool text, bool direct, bool risk) {
@@ -116,6 +123,9 @@ void mk_deadline(uint32_t ms) {
     toggleItem.target = self;
     [menu addItemWithTitle:@"Check again" action:@selector(refresh:) keyEquivalent:@""].target = self;
     [menu addItem:NSMenuItem.separatorItem];
+    afterItem = [menu addItemWithTitle:@"Aftercall…" action:@selector(navigate:) keyEquivalent:@""];
+    afterItem.target = self;
+    afterItem.tag = 16;
     for (NSString *name in @[@"Inputs…", @"History…", @"Notch Studio…"]) {
         NSMenuItem *link = [menu addItemWithTitle:name action:@selector(navigate:) keyEquivalent:@""];
         link.target = self;
@@ -130,6 +140,12 @@ void mk_deadline(uint32_t ms) {
     [nc addObserver:self selector:@selector(wake:) name:NSWorkspaceSessionDidBecomeActiveNotification object:nil];
     sendEventToBlood(1, readOnly);
     [self show:nil];
+    if ([NSProcessInfo.processInfo.arguments containsObject:@"--show-aftercall"]) {
+        // Only the real microphone state goes to the desktop. The sample
+        // alert plays inside settings without enabling any watchers.
+        sendEventToBlood(28, 0);
+        sendEventToBlood(16, 0);
+    }
 }
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible {
     [self show:nil];
@@ -199,6 +215,112 @@ static void checkLoan(void) {
     fprintf(stderr,"Borrowed Voice simulation passed: release, handoff, timeout, suspension, rejected restore.\n");
 }
 
+// Exercise the actual controller and UI using in-memory activity and mics.
+static void checkAftercall(void) {
+    extern uint32_t mockActivity;
+    extern int32_t previewValue;
+    extern bool previewReject;
+    if (!preview || readOnly || previewValue) abort();
+    sendEventToBlood(16,0);
+    snapshot(@"aftercall");
+    NSSize normal = settings.contentView.bounds.size;
+    [settings setContentSize:settings.contentMinSize];
+    snapshot(@"aftercall-small");
+    [settings setContentSize:normal];
+    sendEventToBlood(50,0);
+    sendEventToBlood(102,0);
+    snapshot(@"aftercall-voice-apps");
+    sendEventToBlood(16,0);
+    snapshot(@"aftercall-flow");
+    sendEventToBlood(40,0);
+    mockActivity = 7; // Zoom, Granola and Wispr Flow.
+    sendEventToBlood(41,0);
+    mockActivity = 6;
+    sendEventToBlood(41,0);
+    sendEventToBlood(48,0);
+    if (![mockAlertTitle hasPrefix:@"2 apps"] || previewValue) abort();
+    sendEventToBlood(43,0);
+    snapshot(@"aftercall-multiple");
+    mockActivity = 4;
+    sendEventToBlood(41,0);
+    if (![mockAlertTitle hasPrefix:@"Wispr Flow"]) abort();
+    sendEventToBlood(152,0);
+    sendEventToBlood(42,0);
+    if (mockAlert || previewValue) abort();
+    // Deselecting a source during the countdown cancels its deadline.
+    mockActivity = 5;
+    sendEventToBlood(41,0);
+    mockActivity = 4;
+    sendEventToBlood(41,0);
+    sendEventToBlood(50,0);
+    sendEventToBlood(102,0);
+    sendEventToBlood(16,0);
+    sendEventToBlood(48,0);
+    if (mockAlert || previewValue) abort();
+    // Add and remove a custom voice app using in-memory preferences only.
+    extern void simulateCustomApp(void);
+    sendEventToBlood(50,0);
+    simulateCustomApp();
+    sendEventToBlood(16,0);
+    mockActivity = (1u<<9) | 1;
+    sendEventToBlood(41,0);
+    mockActivity = 1u<<9;
+    sendEventToBlood(41,0);
+    sendEventToBlood(48,0);
+    if (![mockAlertTitle hasPrefix:@"Test Notes"] || previewValue) abort();
+    sendEventToBlood(50,0);
+    sendEventToBlood(109,0);
+    sendEventToBlood(16,0);
+    if (mockAlert || previewValue) abort();
+    mockActivity = 2;
+    sendEventToBlood(41,0);
+    sendEventToBlood(48,0);
+    if (mockAlert) abort();
+    for (unsigned i=0; i<7; i++) {
+        mockActivity = 3;
+        sendEventToBlood(41,0);
+        if (mockAlert) abort();
+        if (i==0) snapshot(@"aftercall-together");
+        mockActivity = 2;
+        sendEventToBlood(41,0);
+        if (mockAlert) abort();
+        if (i==0) mockActivity = 3;
+        if (i==1) sendEventToBlood(46,0);
+        if (i==2) { sendEventToBlood(9,0); sendEventToBlood(6,0); }
+        sendEventToBlood(48,0);
+        if (previewValue || mockAlert != (i>=3)) abort();
+        if (i==3) {
+            snapshot(@"aftercall-alert");
+            sendEventToBlood(43,0);
+            if (!mockAlert || previewValue) abort();
+            sendEventToBlood(42,0);
+            sendEventToBlood(41,0);
+            if (mockAlert) abort();
+        }
+        if (i==4) {
+            mockActivity = 0;
+            sendEventToBlood(44,0);
+            if (mockAlert || previewValue) abort();
+        }
+        if (i==5) {
+            previewReject = true;
+            sendEventToBlood(44,0);
+            if (previewValue || mockAlert || ![mockStatus isEqual:@"Unmuted"]) abort();
+            previewReject = false;
+        }
+        if (i==6) {
+            sendEventToBlood(44,0);
+            if (previewValue!=1 || mockAlert || ![mockStatus isEqual:@"Muted"]) abort();
+            snapshot(@"aftercall-partial");
+        }
+    }
+    sendEventToBlood(40,0);
+    previewValue = 0;
+    sendEventToBlood(2,0);
+    if (previewValue || mockAlert) abort();
+    fprintf(stderr,"Aftercall simulation passed: Wispr Flow, custom app, grouped review, deselection, overlap, cancellation, reset, wake, dismiss, stale action, failed and successful mute.\n");
+}
+
 extern uint64_t mappingHandle;
 void mk_run(uint64_t handle, uint64_t mapping, bool mock) {
     @autoreleasepool {
@@ -216,7 +338,14 @@ void mk_run(uint64_t handle, uint64_t mapping, bool mock) {
                 checkLoan();
                 return;
             }
+            if (!readOnly && [NSProcessInfo.processInfo.arguments containsObject:@"--after-test"]) {
+                checkAftercall();
+                return;
+            }
             snapshot(@"general");
+            sendEventToBlood(16,0);
+            snapshot(@"aftercall");
+            sendEventToBlood(10,0);
             sendEventToBlood(28,0);
             sendEventToBlood(34,0);
             sendEventToBlood(34,0);

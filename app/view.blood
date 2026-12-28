@@ -192,12 +192,14 @@ priv fn draw(app: App) needs { Mac } {
     let status = if app.risk { "Check inputs" } else if app.guard { "Guard · ${guard_title(app)}" } else { describe(state) }
     let info = if app.risk { "Re-mute unverified. Check the original mic." } else if app.guard { guard_detail(app) } else { detail.clone() }
     Mac.status(mic_name(app.input.id), emblem(app), status, info, action, app.text, app.direct && !app.guard, app.risk)
+    Mac.alert_menu(if app.after.phase is .Alert { alert_overlay(app.programs, false).title } else { "" })
     if !Mac.visible() { return }
     let title = match app.page {
         11 => "Key setup"
         12 => "Help & privacy"
         13 => "Inputs"
         14 => "History"
+        16 => "Aftercall"
         15 => "Notch Studio"
         _ => "Overview"
     }
@@ -209,6 +211,7 @@ priv fn draw(app: App) needs { Mac } {
     else { "Default · ${describe(state)}" }
     Mac.begin(title, badge, tone(app), app.page == 10)
     Mac.tab("square.grid.2x2", "Overview", 10, app.page == 10)
+    Mac.tab("phone.down", "Aftercall", 16, app.page == 16)
     Mac.tab("waveform", "Inputs", 13, app.page == 13)
     Mac.tab("clock.arrow.circlepath", "History", 14, app.page == 14)
     Mac.tab("macbook", "Notch Studio", 15, app.page == 15)
@@ -217,6 +220,7 @@ priv fn draw(app: App) needs { Mac } {
     match app.page {
         13 => devices(app)
         14 => timeline(app)
+        16 => aftercall_page(app)
         15 => studio(app)
         11 => keyboard(app)
         12 => help()

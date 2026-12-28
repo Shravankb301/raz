@@ -89,7 +89,7 @@ static void bindAction(NSControl *v, uint32_t action, NSString *title, bool enab
     v.target = NSApp.delegate;
     v.action = NSSelectorFromString(@"control:");
     v.tag = action;
-    v.enabled = enabled && (!readOnly || (action >= 60 && action <= 65) || action == 7 || action == 27 || action == 28 || (action >= 10 && action <= 15));
+    v.enabled = enabled && (!readOnly || (action >= 60 && action <= 65) || action == 7 || action == 27 || action == 28 || (action >= 10 && action <= 16) || action == 45);
     [v setAccessibilityLabel:title];
 }
 static void hit(NSView *parent, NSString *title, uint32_t action) {
@@ -111,7 +111,7 @@ void createSettings(void) {
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable |
                   NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView
         backing:NSBackingStoreBuffered defer:NO];
-    settings.title = @"RAZ 3.0";
+    settings.title = @"RAZ 4.0";
     settings.titleVisibility = NSWindowTitleHidden;
     settings.titlebarAppearsTransparent = YES;
     settings.movableByWindowBackground = YES;
@@ -173,7 +173,7 @@ void mk_begin(SLICE(title), SLICE(status), uint32_t tone, bool overview) {
     box(foot,NSMakeRect(0,0,sidebar-32,.65),0x353538,0);
     symbol(foot,@"lock",NSMakeRect(1,17,15,16),11,0x9999a4);
     label(foot,@"Local only",NSMakeRect(20,17,75,16),11.5,NSFontWeightRegular,0xadadb6);
-    label(foot,@"v3.0",NSMakeRect(sidebar-59,17,32,16),11.5,NSFontWeightRegular,0x92929c);
+    label(foot,@"v4.0",NSMakeRect(sidebar-59,17,32,16),11.5,NSFontWeightRegular,0x92929c);
 }
 
 void mk_tab(SLICE(icon), SLICE(title), uint32_t action, bool selected) {
@@ -370,21 +370,37 @@ void mk_entry(uint64_t time, SLICE(icon), SLICE(title), SLICE(detail)) {
 void mk_studio(SLICE(icon), SLICE(title), SLICE(note), SLICE(badge), uint32_t tone,
                bool expanded, uint32_t scene, bool playScene) {
     CGFloat w = NSWidth(panel.bounds)-2*inset;
-    Desktop *canvas = [[Desktop alloc] initWithFrame:NSMakeRect(inset,y,w,128)];
+    BOOL after = scene == 5;
+    CGFloat height = after ? 150 : 128;
+    Desktop *canvas = [[Desktop alloc] initWithFrame:NSMakeRect(inset,y,w,height)];
     canvas.wantsLayer = YES;
     canvas.layer.cornerRadius = 12;
     canvas.layer.masksToBounds = YES;
     canvas.autoresizingMask = NSViewWidthSizable;
     [panel addSubview:canvas];
     symbol(canvas,@"apple.logo",NSMakeRect(12,7,18,19),14,0xffffff);
-    label(canvas,@"Finder",NSMakeRect(34,9,43,18),12,NSFontWeightSemibold,0xffffff).autoresizingMask=NSViewMaxXMargin;
+    if (!after) label(canvas,@"Finder",NSMakeRect(34,9,43,18),12,NSFontWeightSemibold,0xffffff).autoresizingMask=NSViewMaxXMargin;
     label(canvas,@"9:41",NSMakeRect(w-47,9,40,18),12,NSFontWeightMedium,0xffffff).autoresizingMask=NSViewMinXMargin;
     NSView *island = islandView(STR(icon),STR(title),STR(note),STR(badge),tone,expanded,34,160);
+    // Keep both margins positive at the minimum window width so AppKit
+    // can center the miniature notch as the settings window resizes.
+    [island setFrameSize:NSMakeSize(424,NSHeight(island.frame))];
     [island setFrameOrigin:NSMakePoint(round((w-NSWidth(island.frame))/2),0)];
     island.autoresizingMask = NSViewMinXMargin | NSViewMaxXMargin;
     [canvas addSubview:island];
     if (playScene && (!preview || scene)) playIsland(island);
-    y += 141;
+    y += height+13;
+    if (after) {
+        label(panel,@"Alert preview · No microphone changes",NSMakeRect(inset,y+4,w-100,19),
+              11.5,NSFontWeightRegular,0xa6a6ae);
+        NSButton *replay = [NSButton buttonWithTitle:@"Replay" target:nil action:NULL];
+        replay.frame = NSMakeRect(inset+w-84,y,84,26);
+        replay.autoresizingMask = NSViewMinXMargin;
+        bindAction(replay,45,@"Replay Aftercall preview",true);
+        [panel addSubview:replay];
+        y += 39;
+        return;
+    }
     NSSegmentedControl *scenes = [NSSegmentedControl segmentedControlWithLabels:
         @[@"Current",@"Muted",@"Unmuted",@"Input change",@"Guard"]
         trackingMode:NSSegmentSwitchTrackingSelectOne target:nil action:NULL];

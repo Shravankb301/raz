@@ -18,6 +18,17 @@ extern service Mac {
     fn silence(id: u32) -> bool = "mk_silence"
     fn clock() -> u64 = "mk_clock"
     fn deadline(ms: u32) = "mk_deadline"
+    fn slot(slot: u32, bundle: [u8], alternate: [u8], selected: bool, custom: bool) -> bool = "mk_slot"
+    fn choose(call: bool) = "mk_choose"
+    fn change(slot: u32, selected: bool, custom: bool) = "mk_change"
+    fn extra(index: u32, field: u32, mut buffer: [u8]) -> u64 = "mk_extra"
+    fn review() = "mk_review"
+    fn activity(enabled: bool) -> bool = "mk_activity"
+    fn recorder(index: u32) -> u32 = "mk_recorder"
+    fn wait_after(ms: u32) = "mk_wait_after"
+    fn show_app(bundle: [u8]) -> bool = "mk_show_app"
+    fn clear_alert() -> bool = "mk_clear_alert"
+    fn alert_menu(title: [u8]) = "mk_alert_menu"
     fn dismiss() = "mk_dismiss"
     fn studio(icon: [u8], title: [u8], note: [u8], badge: [u8], tone: u32, expanded: bool, scene: u32, play: bool) = "mk_studio"
     fn flash(icon: [u8], title: [u8], note: [u8], badge: [u8], tone: u32, expanded: bool, pin: bool, follow: bool) = "mk_flash"
@@ -48,6 +59,10 @@ priv struct App {
     mics: Vec<Mic> = []
     complete: bool = false
     guard: bool = false
+    programs: Vec<Program> = []
+    edit_group: u32 = 0
+    after: Aftercall = Aftercall {}
+    suspended: bool = false
     notch: bool = true
     ghost: bool = false
     follow: bool = false
@@ -66,7 +81,7 @@ priv struct App {
 
 priv fn safe_action(action: u32) -> bool {
     match action {
-        2 | 6 | 7 | 10 | 11 | 12 | 13 | 14 | 15 | 27 | 28 | 60 | 61 | 62 | 63 | 64 | 65 | 66 => true
+        2 | 6 | 7 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 45 | 27 | 28 | 60 | 61 | 62 | 63 | 64 | 65 | 66 => true
         _ => false
     }
 }
@@ -75,6 +90,29 @@ priv fn safe_action(action: u32) -> bool {
 // in the native lifecycle, hotkey and Core Audio callbacks.
 priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
     if app.read_only && !safe_action(action) { return }
+    // Process notifications must never reconcile devices or trigger writes.
+    if action == 41 || action == 46 || action == 48 {
+        if app.suspended || !app.after.enabled { return }
+        if action == 46 { reset_watch(mut app, true) }
+        if refresh_watch(mut app, action == 48) || action == 46 {
+            app.play = false
+            draw(app)
+        }
+        return
+    }
+    if action >= 100 && action < 132 {
+        let slot = action - 100
+        if slot.to_u64() >= app.programs.len() || app.edit_group == 0 { return }
+        let item = app.programs[slot.to_u64()]
+        Mac.change(slot, !item.selected, item.custom)
+        reload_programs(mut app)
+        draw(app)
+        return
+    }
+    if action == 47 {
+        if app.ghost && app.notch { flash(app, false, "") }
+        return
+    }
     let before = app.input
     let prior_loan = app.loan.id
     let prior_risk = app.risk
@@ -96,7 +134,8 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
         end_loan(mut app, reason, false)
         scan = true
     }
-    match action {
+    let review = action >= 150 && action < 182
+    match (if review { 43 } else { action }) {
         1 => {
             app.read_only = value != 0
             app.text = Mac.preference(0)
@@ -105,6 +144,9 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
             app.hide_name = Mac.preference(3)
             app.ghost = Mac.preference(4)
             app.follow = Mac.preference(5)
+            load_programs(mut app)
+            app.after.enabled = !app.read_only && Mac.preference(6)
+            refresh_watch(mut app, false)
             scan = true
         }
         2 => scan = true
@@ -118,6 +160,9 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
         }
         5 => mapping_result(mut app.key, value)
         6 => {
+            app.suspended = false
+            reset_watch(mut app, app.after.enabled)
+            refresh_watch(mut app, false)
             pause_control(mut app.key)
             log_event(mut app, "sunrise", "Session resumed", "Checking connected inputs")
             scan = true
@@ -133,12 +178,19 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
             pause_control(mut app.key)
         }
         9 => {
+            app.suspended = true
+            reset_watch(mut app, app.after.enabled)
             pause_control(mut app.key)
             if !scan { return }
         }
         10 | 11 | 12 | 13 | 14 => {
             app.page = action
             scan = true
+        }
+        16 => {
+            app.edit_group = 0
+            app.page = 16
+            app.play = true
         }
         15 => {
             app.page = 15
@@ -204,6 +256,39 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
             app.follow = !app.follow
             Mac.save(5, app.follow)
         }
+        49 | 50 => app.edit_group = action - 48
+        51 => {
+            if app.edit_group != 0 { Mac.choose(app.edit_group == 1) }
+            return
+        }
+        52 => reload_programs(mut app)
+        40 => {
+            if !app.after.enabled && !ready(app.programs) { return }
+            reset_watch(mut app, !app.after.enabled)
+            Mac.save(6, app.after.enabled)
+            if !app.suspended { refresh_watch(mut app, false) }
+        }
+        42 | 43 | 44 => {
+            if app.suspended || !(app.after.phase is .Alert) { return }
+            let before_count = voice_count(app.programs)
+            refresh_watch(mut app, false)
+            if !(app.after.phase is .Alert) || before_count != voice_count(app.programs) {
+                draw(app)
+                return
+            }
+            if action == 43 || review {
+                review_program(mut app, action)
+            } else {
+                if action == 44 {
+                    if !can_alert(app) { return }
+                    scan = true
+                    retry = true
+                }
+                app.after.phase = if action == 44 { .Reviewed } else { .Dismissed }
+                close_alert(app)
+            }
+        }
+        45 => app.play = true
         60 | 61 | 62 | 63 | 64 => {
             app.scene = action - 60
             app.play = true
@@ -220,10 +305,10 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
         toggle_mic(mut app)
         if !app.notice.is_empty() { log_event(mut app, "exclamationmark.triangle", "Action canceled or unconfirmed", "Check input state") }
     }
-    if scan || request { reconcile(mut app, retry || request, request && !app.guard && !borrow) }
+    if scan || request { reconcile(mut app, retry || request, request && !app.guard && !borrow, action == 44) }
     if invalid_loan(app.loan, app.input) {
         end_loan(mut app, "Input changed", false)
-        reconcile(mut app, false, false)
+        reconcile(mut app, false, false, false)
     }
     // Core Audio may announce a gap between the old and new defaults.
     let handoff = route_changed(app.route, app.input) && action != 6
@@ -232,7 +317,14 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
     let appearance = action == 26 || action == 29 || action == 34 || action == 35
     let changed = before != app.input || request || action == 25 || guard_change || appearance ||
         prior_loan != app.loan.id || prior_risk != app.risk || action == 66 || (app.ghost && (action == 1 || action == 6))
-    if action == 28 || ((app.notch || app.risk || app.loan.id != 0) && changed && (action != 1 || app.ghost)) {
+    if action == 44 {
+        let title = guard_title(app)
+        log_event(mut app, "mic.slash", title, "Aftercall · ${guard_detail(app)}")
+        if app.notch {
+            Mac.flash(if covered(app) { "checkmark.shield" } else { "exclamationmark.triangle" },
+                title, guard_detail(app), "", if covered(app) { 3 } else { 2 }, true, false, app.follow)
+        }
+    } else if action == 28 || ((app.notch || app.risk || app.loan.id != 0) && changed && (action != 1 || app.ghost)) {
         flash(app, handoff, app.route_name)
     } else if !app.notch && changed {
         // An explicit preview must not linger with stale status or a hidden name.
@@ -257,6 +349,18 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     let mapping = std.hot.box_new_shared<Vec<str>>([])
     defer std.hot.box_drop<Vec<str>>(mapping)
     provide { Mac } {
+        if arg == "--inspect-aftercall" {
+            let app = App {}
+            load_programs(mut app)
+            let available = Mac.activity(true)
+            Mac.activity(false)
+            if !available {
+                std.sys.Stdio.eprintln("Aftercall • process activity unavailable")
+                return 1
+            }
+            std.sys.Stdio.eprintln("Aftercall • process activity readable • listeners removed")
+            return 0
+        }
         if arg == "--inspect" {
             let count = Mac.scan()
             let watched: u32 = 0

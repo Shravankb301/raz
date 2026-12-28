@@ -27,7 +27,8 @@ pub fn motion(ms: u32, reduced: bool, hold_until: u32, mut frame: [f64]) {
     if frame.len() < 3 { return }
     let time = ms.to_f64()
     let end = hold_until.to_f64()
-    let t = if time < end { time/ENTER.to_f64() } else { (end+EXIT.to_f64()-time)/EXIT.to_f64() }
+    let entry = if hold_until == ALERT_HOLD { ALERT_ENTER } else { ENTER }
+    let t = if time < end { time/entry.to_f64() } else { (end+EXIT.to_f64()-time)/EXIT.to_f64() }
     let opacity = if reduced { ease(t*2.0) } else { ease((t-0.45)/0.55) }
     frame[0] = if reduced { 1.0 } else { ease(t) }
     frame[1] = opacity
@@ -40,6 +41,35 @@ pub fn accent(tone: u32) -> u32 {
         0 => 0xb7c7df
         1 => 0xff827b
         3 => 0x82d7b3
+        4 => 0xffb958
         _ => 0xffbb54
     }
+}
+
+// Give the user time to read and act. Keep the ordinary status pill brief.
+@export("mk_overlay_hold")
+pub fn overlay_hold(tone: u32, expanded: bool) -> u32 {
+    if tone == 4 { ALERT_HOLD } else { hold_end(expanded) }
+}
+
+priv const ALERT_ENTER: u32 = 320
+priv const ALERT_HOLD: u32 = 9000
+
+@export("mk_entry_ms")
+pub fn entry_ms(tone: u32) -> u32 {
+    if tone == 4 { ALERT_ENTER } else { ENTER }
+}
+
+@export("mk_end_ms")
+pub fn end_ms(tone: u32, expanded: bool) -> u32 {
+    overlay_hold(tone, expanded) + EXIT
+}
+
+// Fade the action row in once the text is readable, then remove it first.
+// A reduced-motion alert fades as a single, stationary surface.
+@export("mk_action_opacity")
+pub fn action_opacity(ms: u32, reduced: bool) -> f64 {
+    let t = if ms < ALERT_HOLD { ms.to_f64()/ALERT_ENTER.to_f64() }
+        else { (end_ms(4, true).to_f64()-ms.to_f64())/EXIT.to_f64() }
+    if reduced { ease(t*2.0) } else { ease((t-0.66)/0.34) }
 }
