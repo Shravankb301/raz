@@ -15,6 +15,7 @@ priv struct Aftercall {
     signal: u32 = UNAVAILABLE
     phase: Watch = .Idle
     open_failed: bool = false
+    deferred: bool = false
 }
 
 // A deadline is a request for a fresh observation, never evidence itself.
@@ -32,6 +33,7 @@ priv fn advance(watch: Aftercall, signal: u32, elapsed: bool) -> Aftercall {
             .Reviewed => .Reviewed
             _ => .Idle
         }
+        next.deferred = watch.deferred && next.phase is .Alert
         next.open_failed = watch.open_failed && next.phase is .Alert
     }
     next
@@ -86,8 +88,20 @@ priv fn review_program(mut app: App, action: u32) needs { Mac } {
 }
 
 priv fn can_alert(app: App) -> bool {
-    app.after.phase is .Alert && !app.read_only && !app.risk && app.loan.id == 0 &&
-        !app.guard && app.notice.is_empty()
+    app.after.phase is .Alert && !app.suspended && !app.read_only && !app.risk && app.loan.id == 0 &&
+        app.vm == 0 && !app.guard && !relay_busy(app.relay) && app.notice.is_empty()
+}
+
+// An overlapping capture may own the notch when the grace period ends.
+// Revalidate the original recorders before displaying a delayed warning.
+priv fn resume_alert(mut app: App) -> bool needs { Mac } {
+    if !app.after.deferred || !can_alert(app) || !app.notch { return false }
+    let _ = refresh_watch(mut app, false)
+    if !can_alert(app) || !app.after.deferred { return false }
+    app.after.deferred = false
+    let hud = alert_overlay(app.programs, false)
+    Mac.flash(hud.icon, hud.title, hud.note, "", hud.tone, true, false, app.follow, false)
+    true
 }
 
 priv fn close_alert(app: App) needs { Mac } {
@@ -138,8 +152,10 @@ priv fn refresh_watch(mut app: App, elapsed: bool) -> bool needs { Mac } {
             let hud = alert_overlay(app.programs, false)
             let names = selected_names(app.programs, false, true)
             log_event(mut app, hud.icon, hud.title, "$names · ${hud.note}")
-            if app.notch && can_alert(app) {
-                Mac.flash(hud.icon, hud.title, hud.note, "", hud.tone, true, false, app.follow)
+            if app.notch && (app.vm != 0 || relay_busy(app.relay) || app.loan.id != 0) {
+                app.after.deferred = true
+            } else if app.notch && can_alert(app) {
+                Mac.flash(hud.icon, hud.title, hud.note, "", hud.tone, true, false, app.follow, false)
             }
         }
     }

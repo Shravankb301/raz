@@ -89,7 +89,7 @@ static void bindAction(NSControl *v, uint32_t action, NSString *title, bool enab
     v.target = NSApp.delegate;
     v.action = NSSelectorFromString(@"control:");
     v.tag = action;
-    v.enabled = enabled && (!readOnly || (action >= 60 && action <= 65) || action == 7 || action == 27 || action == 28 || (action >= 10 && action <= 16) || action == 45);
+    v.enabled = enabled && (!readOnly || (action >= 60 && action <= 65) || action == 7 || action == 27 || action == 28 || (action >= 10 && action <= 18) || action == 45 || action == 96);
     [v setAccessibilityLabel:title];
 }
 static void hit(NSView *parent, NSString *title, uint32_t action) {
@@ -111,12 +111,12 @@ void createSettings(void) {
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable |
                   NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView
         backing:NSBackingStoreBuffered defer:NO];
-    settings.title = @"RAZ 4.0";
+    settings.title = [@"RAZ " stringByAppendingString:[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @""];
     settings.titleVisibility = NSWindowTitleHidden;
     settings.titlebarAppearsTransparent = YES;
     settings.movableByWindowBackground = YES;
     settings.releasedWhenClosed = NO;
-    settings.contentMinSize = NSMakeSize(minimum,455);
+    settings.contentMinSize = NSMakeSize(minimum,492);
     settings.contentMaxSize = NSMakeSize(1000,820);
     settings.backgroundColor = rgb(0x1b1b1e);
     root = [[Flipped alloc] initWithFrame:settings.contentView.bounds];
@@ -127,10 +127,45 @@ void createSettings(void) {
 }
 bool mk_visible(void) { return preview || settings.visible; }
 
-void mk_begin(SLICE(title), SLICE(status), uint32_t tone, bool overview) {
+// Blood rebuilds settings on device changes. Keep the same field and
+// insertion point through a redraw, but let it go when the card disappears.
+static __weak NSTextView *transcriptField;
+static NSScrollView *redrawingEditor;
+static BOOL restoreFocus, focusTranscript;
+void mk_focus_transcript(void) { focusTranscript = YES; }
+
+// A hidden settings window can outlive a capture or a session lock.
+void resetTranscriptEditor(void) {
+    transcriptField.string = @"";
+    transcriptField = nil;
+}
+
+@interface TranscriptField : NSTextView
+@property(nonatomic, copy) NSArray<NSButton *> *textActions;
+@end
+@implementation TranscriptField
+- (void)setTextActions:(NSArray<NSButton *> *)buttons {
+    _textActions = [buttons copy];
+    [self updateActions];
+}
+- (void)didChangeText {
+    [super didChangeText];
+    if (self != transcriptField || self.window != settings) return;
+    editTranscript(self.string);
+    [self updateActions];
+}
+- (void)updateActions {
+    for (NSButton *button in _textActions) button.enabled = self.editable && self.string.length > 0;
+}
+@end
+
+void mk_begin(SLICE(title), SLICE(status), uint32_t tone, bool overview, SLICE(warning), bool options) {
     NSString *next = STR(title);
     savedOffset = [next isEqual:page] ? NSMinY(scroll.contentView.bounds) : 0;
     page = next;
+    redrawingEditor = transcriptField.enclosingScrollView;
+    restoreFocus = transcriptField && settings.firstResponder == transcriptField;
+    transcriptField = nil;
     root.subviews = @[];
     CGFloat w = NSWidth(root.bounds), h = NSHeight(root.bounds);
     NSView *surface = box(root,NSMakeRect(sidebar,0,w-sidebar,h),0x141416,0);
@@ -138,7 +173,14 @@ void mk_begin(SLICE(title), SLICE(status), uint32_t tone, bool overview) {
     NSView *edge = box(surface,NSMakeRect(0,0,1,h),0x303034,0);
     edge.autoresizingMask = NSViewHeightSizable;
     CGFloat width = NSWidth(surface.bounds);
-    label(surface,page,NSMakeRect(23,21,width-266,28),20,NSFontWeightSemibold,0xf6f6f8);
+    if (options) {
+        NSButton *back = actionButton(@"",10,NO);
+        back.image = [NSImage imageWithSystemSymbolName:@"chevron.left" accessibilityDescription:@"Microphone"];
+        back.frame = NSMakeRect(20,19,32,30);
+        bindAction(back,10,@"Back to Microphone",true);
+        [surface addSubview:back];
+    }
+    label(surface,page,NSMakeRect(options?60:23,21,width-266,28),20,NSFontWeightSemibold,0xf6f6f8);
     BOOL link = overview && !readOnly;
     NSString *state = readOnly ? @"Read-only session" : STR(status);
     CGFloat pill = ceil([state sizeWithAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:12 weight:NSFontWeightMedium]}].width)+(link?51:37);
@@ -153,7 +195,17 @@ void mk_begin(SLICE(title), SLICE(status), uint32_t tone, bool overview) {
     }
     label(chip,state,NSMakeRect(link?26:22,5,pill-26,16),12,NSFontWeightMedium,0xe2e2e7);
     if (link) hit(chip, [@"Show inputs, " stringByAppendingString:state],13);
-    scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(1,61,width-1,h-61)];
+    CGFloat start = 61;
+    if (warningLen) {
+        NSView *banner = box(surface,NSMakeRect(24,start,width-47,34),0x382d20,9);
+        symbol(banner,@"exclamationmark.triangle",NSMakeRect(10,8,18,18),13,0xffbb54);
+        label(banner,STR(warning),NSMakeRect(35,9,width-133,18),12,NSFontWeightMedium,0xffd599);
+        symbol(banner,@"chevron.right",NSMakeRect(NSWidth(banner.frame)-26,9,14,16),10,0xffd599);
+        banner.subviews.lastObject.autoresizingMask = NSViewMinXMargin;
+        hit(banner,[STR(warning) stringByAppendingString:@" Review inputs"],13);
+        start += 39;
+    }
+    scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(1,start,width-1,h-start)];
     scroll.drawsBackground = NO;
     scroll.hasVerticalScroller = YES;
     scroll.scrollerStyle = NSScrollerStyleOverlay;
@@ -167,20 +219,25 @@ void mk_begin(SLICE(title), SLICE(status), uint32_t tone, bool overview) {
     y = 7;
     card = nil;
 
-    label(root,@"RAZ",NSMakeRect(21,49,110,25),16,NSFontWeightSemibold,0xf4f4f6);
+    NSImageView *raven = [NSImageView imageViewWithImage:statusRaven];
+    raven.frame = NSMakeRect(18,46,26,26);
+    raven.imageScaling = NSImageScaleProportionallyUpOrDown;
+    raven.autoresizingMask = NSViewMaxXMargin;
+    [root addSubview:raven];
+    label(root,@"RAZ",NSMakeRect(51,48,100,25),17,NSFontWeightSemibold,0xf4f4f6);
     NSView *foot = box(root,NSMakeRect(16,h-52,sidebar-32,48),0x1b1b1e,0);
     foot.autoresizingMask = NSViewMaxXMargin | NSViewMinYMargin;
     box(foot,NSMakeRect(0,0,sidebar-32,.65),0x353538,0);
     symbol(foot,@"lock",NSMakeRect(1,17,15,16),11,0x9999a4);
-    label(foot,@"Local only",NSMakeRect(20,17,75,16),11.5,NSFontWeightRegular,0xadadb6);
-    label(foot,@"v4.0",NSMakeRect(sidebar-59,17,32,16),11.5,NSFontWeightRegular,0x92929c);
+    label(foot,@"Local speech",NSMakeRect(20,17,84,16),11.5,NSFontWeightRegular,0xadadb6);
+    label(foot,[@"v" stringByAppendingString:[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @""],NSMakeRect(sidebar-59,17,32,16),11.5,NSFontWeightRegular,0x92929c);
 }
 
 void mk_tab(SLICE(icon), SLICE(title), uint32_t action, bool selected) {
-    if (action == 15) {
+    if (action == 13 || action == 15) {
         NSView *rule = box(root,NSMakeRect(18,tabY+9,sidebar-36,.65),0x333337,0);
         rule.autoresizingMask = NSViewMaxXMargin;
-        tabY += 22;
+        tabY += 19;
     }
     BOOL help = action == 12;
     NSView *v = box(root,NSMakeRect(10,help?NSHeight(root.bounds)-99:tabY,sidebar-20,34),
@@ -190,7 +247,7 @@ void mk_tab(SLICE(icon), SLICE(title), uint32_t action, bool selected) {
     label(v,STR(title),NSMakeRect(36,9,sidebar-60,18),13,selected?NSFontWeightSemibold:NSFontWeightRegular,
           selected?0xe9f1ff:0xc1c1c9);
     hit(v,STR(title),action);
-    tabY += 37;
+    tabY += 35;
 }
 
 static const CGFloat inset = 23;
@@ -204,10 +261,51 @@ void mk_group(SLICE(title)) {
     border(card,0x313135);
 }
 
+void mk_caption(SLICE(text)) {
+    NSTextField *note = label(panel,STR(text),NSMakeRect(inset+2,y+8,NSWidth(panel.bounds)-2*inset-4,32),
+                              11.5,NSFontWeightRegular,0xaaaab2);
+    note.lineBreakMode = NSLineBreakByWordWrapping;
+    note.maximumNumberOfLines = 2;
+    note.cell.wraps = YES;
+    y += 38;
+}
+
+void mk_key_card(SLICE(title), SLICE(note), SLICE(button), uint32_t action, bool held) {
+    CGFloat w = NSWidth(card.bounds);
+    NSButton *b = action ? actionButton(STR(button),action,action==97) : nil;
+    CGFloat bw = b ? NSWidth(b.frame)+14 : 0;
+    CGFloat width = w-92-bw;
+    NSFont *font = [NSFont systemFontOfSize:12];
+    CGFloat lines = ceil([STR(note) boundingRectWithSize:NSMakeSize(width-(NSWidth(root.bounds)-minimum)-6,400)
+        options:NSStringDrawingUsesLineFragmentOrigin attributes:@{NSFontAttributeName:font}].size.height/15.);
+    CGFloat h = 80+MAX(0,lines-2)*16;
+    [card setFrameSize:NSMakeSize(w,h)];
+    NSView *base = box(card,NSMakeRect(16,h/2-22,45,45),0x101013,9);
+    base.autoresizingMask = NSViewMaxXMargin;
+    NSView *key = box(base,NSMakeRect(1,held?3:0,43,41),held?0x284775:0x36363b,8);
+    border(key,held?0x86b7ff:0x535359);
+    symbol(key,@"mic",NSMakeRect(11,5,21,16),13,0xf3f3f5);
+    label(key,@"F5",NSMakeRect(0,23,43,15),10,NSFontWeightMedium,0xd7d7df).alignment = NSTextAlignmentCenter;
+    CGFloat top = lines>1 ? 14 : 21;
+    label(card,STR(title),NSMakeRect(75,top,width,20),14,NSFontWeightSemibold,0xf4f4f6);
+    NSTextField *detail = label(card,STR(note),NSMakeRect(75,top+22,width,h-top-24),12,NSFontWeightRegular,0xb8b8c0);
+    detail.lineBreakMode = NSLineBreakByWordWrapping;
+    detail.maximumNumberOfLines = 0;
+    detail.cell.wraps = YES;
+    if (b) {
+        [b setFrameOrigin:NSMakePoint(w-bw-2,round((h-NSHeight(b.frame))/2))];
+        b.autoresizingMask = NSViewMinXMargin;
+        bindAction(b,action,STR(button),true);
+        [card addSubview:b];
+    }
+    y += h;
+}
+
 void mk_row(SLICE(icon), SLICE(title), SLICE(note), SLICE(button), uint32_t action, uint32_t kind, bool enabled) {
     CGFloat w = NSWidth(card.bounds), top = NSHeight(card.bounds);
     NSString *s = STR(title), *help = STR(note);
     BOOL mode = kind == 4 || kind == 5;
+    BOOL badgeRow = kind >= 9;
     CGFloat right = 16;
     NSControl *control = nil;
     if (kind == 1 || kind == 2) {
@@ -216,7 +314,8 @@ void mk_row(SLICE(icon), SLICE(title), SLICE(note), SLICE(button), uint32_t acti
         sw.state = kind == 2 ? NSControlStateValueOn : NSControlStateValueOff;
         control = sw;
     } else if (mode) {
-        NSSegmentedControl *seg = [NSSegmentedControl segmentedControlWithLabels:@[@"Dictation", @"Standard F5"]
+        NSArray *choices = @[@"Dictation", @"Standard F5"];
+        NSSegmentedControl *seg = [NSSegmentedControl segmentedControlWithLabels:choices
             trackingMode:NSSegmentSwitchTrackingSelectOne target:nil action:NULL];
         seg.selectedSegment = kind-4;
         seg.segmentStyle = NSSegmentStyleRounded;
@@ -224,7 +323,7 @@ void mk_row(SLICE(icon), SLICE(title), SLICE(note), SLICE(button), uint32_t acti
         control = seg;
     } else if (kind == 3) {
         right += action ? 63 : 40;
-    } else if (kind >= 9) {
+    } else if (badgeRow) {
         right += 106;
     } else if (buttonLen) {
         control = actionButton(STR(button),action,NO);
@@ -239,7 +338,7 @@ void mk_row(SLICE(icon), SLICE(title), SLICE(note), SLICE(button), uint32_t acti
     CGFloat height = noteLen ? 54+MAX(0,lines-1)*15 : 44;
     [card setFrameSize:NSMakeSize(w,top+height)];
     if (top) box(card,NSMakeRect(44,top,w-45,0.6),0x343438,0);
-    unsigned tint = kind >= 9 ? mk_accent(kind-9) : 0xaaaab4;
+    unsigned tint = badgeRow ? mk_accent(kind-9) : 0xaaaab4;
     symbol(card,STR(icon),NSMakeRect(14,top+height/2-10,20,20),14,tint);
     label(card,s,NSMakeRect(42,top+(noteLen?10:13),textWidth,19),13,NSFontWeightMedium,0xf0f0f2).toolTip = s;
     if (noteLen) {
@@ -255,7 +354,7 @@ void mk_row(SLICE(icon), SLICE(title), SLICE(note), SLICE(button), uint32_t acti
         bindAction(control,action,buttonLen ? STR(button) : s,enabled);
         [card addSubview:control];
     }
-    if (kind == 3 || kind >= 9) {
+    if (kind == 3 || badgeRow) {
         NSView *row = box(card,NSMakeRect(w-right,top,right-5,height),0x212126,0);
         row.layer.backgroundColor = NSColor.clearColor.CGColor;
         row.autoresizingMask = NSViewMinXMargin;
@@ -284,7 +383,37 @@ void mk_row(SLICE(icon), SLICE(title), SLICE(note), SLICE(button), uint32_t acti
     y += height;
 }
 
+// Native button sizes follow the user's font and macOS control metrics.
+static NSButton *toolbarButton(NSString *title, NSString *image, uint32_t action,
+                             CGFloat x, CGFloat center, BOOL primary) {
+    NSButton *b = actionButton(image ? @"" : title,action,primary);
+    if (image) {
+        b.image = [NSImage imageWithSystemSymbolName:image accessibilityDescription:title];
+        b.bordered = NO;
+        b.toolTip = title;
+        b.contentTintColor = rgb(0xc7c7ce);
+        b.frame = NSMakeRect(x,center-14,30,28);
+    } else {
+        x -= NSWidth(b.frame);
+        [b setFrameOrigin:NSMakePoint(x,round(center-NSHeight(b.frame)/2))];
+        b.autoresizingMask = NSViewMinXMargin;
+    }
+    bindAction(b,action,title,YES);
+    [card addSubview:b];
+    return b;
+}
+
 void mk_finish(void) {
+    redrawingEditor = nil;
+    if (transcriptField && (focusTranscript || restoreFocus)) {
+        [settings makeFirstResponder:transcriptField];
+        if (focusTranscript) {
+            savedOffset = 0;
+            [transcriptField setSelectedRange:NSMakeRange(transcriptField.string.length,0)];
+            [transcriptField scrollRangeToVisible:transcriptField.selectedRange];
+        }
+    }
+    focusTranscript = NO;
     [panel setFrameSize:NSMakeSize(scroll.contentSize.width,y+20)];
     [scroll.contentView scrollToPoint:NSMakePoint(0,MIN(savedOffset,MAX(0,y+20-scroll.contentSize.height)))];
     [scroll reflectScrolledClipView:scroll.contentView];
@@ -304,15 +433,18 @@ void mk_hero(SLICE(icon), SLICE(title), SLICE(note), uint32_t tone, SLICE(button
     CGFloat w = NSWidth(panel.bounds)-2*inset;
     NSView *hero = box(panel,NSMakeRect(inset,y,w,86),0x202023,12);
     border(hero,0x313135);
-    symbol(hero,STR(icon),NSMakeRect(16,29,27,28),20,mk_accent(tone));
-    NSButton *b = actionButton(STR(button),action,YES);
+    NSView *well = box(hero,NSMakeRect(16,21,44,44),0,22);
+    well.layer.backgroundColor = [rgb(mk_accent(tone)) colorWithAlphaComponent:.12].CGColor;
+    well.autoresizingMask = NSViewMaxXMargin;
+    symbol(well,STR(icon),NSMakeRect(7,7,30,30),20,mk_accent(tone));
+    NSButton *b = actionButton(STR(button),action,action!=3);
     CGFloat bw = MAX(92,NSWidth(b.frame));
     b.frame = NSMakeRect(w-bw-16,28,bw,30);
     b.autoresizingMask = NSViewMinXMargin;
     bindAction(b,action,STR(button),true);
     [hero addSubview:b];
-    label(hero,STR(title),NSMakeRect(54,16,w-bw-84,25),18,NSFontWeightSemibold,0xf4f4f6);
-    NSTextField *detail = label(hero,STR(note),NSMakeRect(54,43,w-bw-84,34),12,NSFontWeightRegular,0xb8b8c0);
+    label(hero,STR(title),NSMakeRect(75,18,w-bw-104,25),18,NSFontWeightSemibold,0xf4f4f6);
+    NSTextField *detail = label(hero,STR(note),NSMakeRect(75,45,w-bw-104,34),12,NSFontWeightRegular,0xb8b8c0);
     detail.toolTip = STR(note);
     detail.lineBreakMode = NSLineBreakByWordWrapping;
     detail.maximumNumberOfLines = 2;
@@ -370,7 +502,7 @@ void mk_entry(uint64_t time, SLICE(icon), SLICE(title), SLICE(detail)) {
 void mk_studio(SLICE(icon), SLICE(title), SLICE(note), SLICE(badge), uint32_t tone,
                bool expanded, uint32_t scene, bool playScene) {
     CGFloat w = NSWidth(panel.bounds)-2*inset;
-    BOOL after = scene == 5;
+    BOOL after = scene == 5 || scene == 6;
     CGFloat height = after ? 150 : 128;
     Desktop *canvas = [[Desktop alloc] initWithFrame:NSMakeRect(inset,y,w,height)];
     canvas.wantsLayer = YES;
@@ -391,12 +523,20 @@ void mk_studio(SLICE(icon), SLICE(title), SLICE(note), SLICE(badge), uint32_t to
     if (playScene && (!preview || scene)) playIsland(island);
     y += height+13;
     if (after) {
-        label(panel,@"Alert preview · No microphone changes",NSMakeRect(inset,y+4,w-100,19),
+        if (scene == 6) {
+            label(panel,@"Sample only · No audio captured",NSMakeRect(inset,y+4,w-180,19),
+                  11.5,NSFontWeightRegular,0xa6a6ae);
+            NSButton *done = actionButton(@"Done",96,NO);
+            done.frame = NSMakeRect(inset+w-84,y,84,26);
+            done.autoresizingMask = NSViewMinXMargin;
+            bindAction(done,96,@"Close preview",true);
+            [panel addSubview:done];
+        } else label(panel,@"Alert preview · No microphone changes",NSMakeRect(inset,y+4,w-100,19),
               11.5,NSFontWeightRegular,0xa6a6ae);
         NSButton *replay = [NSButton buttonWithTitle:@"Replay" target:nil action:NULL];
-        replay.frame = NSMakeRect(inset+w-84,y,84,26);
+        replay.frame = NSMakeRect(inset+w-(scene==6 ? 174 : 84),y,84,26);
         replay.autoresizingMask = NSViewMinXMargin;
-        bindAction(replay,45,@"Replay Aftercall preview",true);
+        bindAction(replay,45,@"Replay preview",true);
         [panel addSubview:replay];
         y += 39;
         return;
@@ -412,7 +552,7 @@ void mk_studio(SLICE(icon), SLICE(title), SLICE(note), SLICE(badge), uint32_t to
     bindAction(scenes,60,@"Preview state",true);
     [panel addSubview:scenes];
     NSButton *replay = [NSButton buttonWithTitle:@"Replay" target:nil action:NULL];
-    replay.frame = NSMakeRect(inset+w-84,y,84,26);
+    replay.frame = NSMakeRect(inset+w-(scene==6 ? 174 : 84),y,84,26);
     replay.autoresizingMask = NSViewMinXMargin;
     bindAction(replay,65,@"Replay in preview",true);
     [panel addSubview:replay];
@@ -426,4 +566,49 @@ void mk_studio(SLICE(icon), SLICE(title), SLICE(note), SLICE(badge), uint32_t to
     bindAction(display,28,display.toolTip,true);
     [panel addSubview:display];
     y += 25;
+}
+
+void mk_relay_card(void) {
+    CGFloat w = NSWidth(card.bounds);
+    CGFloat top = NSHeight(card.bounds);
+    [card setFrameSize:NSMakeSize(w,top+156)];
+    box(card,NSMakeRect(15,top,w-30,.65),0x39393e,0);
+    box(card,NSMakeRect(15,top+105,w-30,.65),0x39393e,0);
+    NSRect frame = NSMakeRect(11,12+top,w-22,83);
+    NSScrollView *clip = redrawingEditor;
+    TranscriptField *text = clip.documentView;
+    if (!clip || ![text.string isEqual:relayTranscript()]) {
+        clip = [[NSScrollView alloc] initWithFrame:frame];
+        clip.drawsBackground = NO;
+        clip.hasVerticalScroller = YES;
+        clip.autohidesScrollers = YES;
+        clip.autoresizingMask = NSViewWidthSizable;
+        text = [[TranscriptField alloc] initWithFrame:clip.contentView.bounds];
+        text.drawsBackground = NO;
+        text.editable = !readOnly;
+        text.richText = NO;
+        text.font = [NSFont systemFontOfSize:14];
+        text.textColor = rgb(0xf0f0f2);
+        text.autoresizingMask = NSViewWidthSizable;
+        text.verticallyResizable = YES;
+        text.horizontallyResizable = NO;
+        text.textContainer.widthTracksTextView = YES;
+        text.textContainer.containerSize = NSMakeSize(clip.contentSize.width, CGFLOAT_MAX);
+        text.string = relayTranscript() ?: @"";
+        [text setAccessibilityLabel:@"Last transcript"];
+        clip.documentView = text;
+    } else {
+        [clip removeFromSuperview];
+        clip.frame = frame;
+    }
+    transcriptField = text;
+    [card addSubview:clip];
+    CGFloat center = top+130;
+    toolbarButton(@"Clear transcript",@"trash",92,12,center,NO);
+    text.textActions = @[
+        toolbarButton(@"Save as text…",@"square.and.arrow.down",91,48,center,NO),
+        toolbarButton(@"Show transcript in notch",@"macbook",95,84,center,NO),
+        toolbarButton(@"Copy",nil,89,w-14,center,YES)
+    ];
+    y += 156;
 }

@@ -1,0 +1,67 @@
+namespace raz
+
+// One event is sampled BEFORE each 10 ms block. The audio gate has no I/O.
+// Caller must report lost route, stale events, or a dead controller as Fault.
+priv const HOLD: u32 = 32
+priv const DELAY: u32 = 4
+priv const LIMIT: u32 = 3000
+@derive(Copy, Eq, Hash, Show)
+priv enum Event { Tick, Down, Up, Fault, Reset }
+@derive(Copy, Eq, Hash, Show)
+priv enum Mode { Locked, Muted, Room, FromRoom, FromMuted, Local }
+@derive(Copy, Eq, Hash, Show)
+priv struct Gate {
+    mode: Mode = .Locked
+    count: u32 = 0
+}
+@derive(Copy, Eq, Hash, Show)
+priv enum Output { Drop, Room, Commit, Local }
+@derive(Copy, Eq, Hash, Show)
+priv struct Decision {
+    gate: Gate = Gate {}
+    output: Output = .Drop
+}
+
+priv fn step(g: Gate, event: Event) -> Decision {
+    let closed = Decision {}
+    let muted = Decision { gate: Gate { mode: .Muted } }
+    if event is .Fault { return closed }
+    if event is .Reset { return muted }
+    match g.mode {
+        .Locked => closed
+        .Muted => match event {
+            .Down => Decision { gate: Gate { mode: .FromMuted, count: 1 } }
+            .Tick => muted
+            _ => closed
+        }
+        .Room => match event {
+            .Down => Decision { gate: Gate { mode: .FromRoom, count: 1 } }
+            .Tick => Decision {
+                gate: Gate { mode: .Room, count: if g.count < DELAY { g.count+1 } else { DELAY } }
+                output: if g.count == DELAY { Output.Room } else { Output.Drop }
+            }
+            _ => closed
+        }
+        .FromRoom | .FromMuted => {
+            if event is .Up && g.count < HOLD {
+                // Never replay tentative samples on a tap. Reopening starts
+                // with a new, empty delay line on the NEXT clock tick.
+                if g.mode is .FromMuted { return Decision { gate: Gate { mode: .Room } } }
+                return muted
+            }
+            if !(event is .Tick | .Up) { return closed }
+            if g.count == HOLD {
+                return Decision {
+                    gate: if event is .Up { Gate { mode: .Muted } } else { Gate { mode: .Local, count: HOLD+1 } }
+                    output: .Commit
+                }
+            }
+            Decision { gate: Gate { mode: g.mode, count: g.count+1 } }
+        }
+        .Local => {
+            if event is .Up { return muted }
+            if !(event is .Tick) || g.count >= LIMIT { return closed }
+            Decision { gate: Gate { mode: .Local, count: g.count+1 }, output: .Local }
+        }
+    }
+}

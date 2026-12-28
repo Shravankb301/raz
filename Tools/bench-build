@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+root="$PWD"
+export BLOOD_CACHE_DIR="$root/.build/compiler-cache" BLOOD_PKG_CACHE="$root/.build/package-cache"
+export BLOOD_TOOLCHAIN=local BLOOD_TOOLCHAIN_AUTO=0 TMPDIR="$root/.build/tmp"
+mkdir -p "$TMPDIR"
+make .build/virtual-reader
+src="$root/.build/bench-source"
+mkdir -p "$src"
+git init --quiet "$src"
+rsync -a --checksum --delete --exclude=.git app/ "$src/"
+cp Tools/bench-route.h "$src/mac/"
+sed -i '' 's/"-fobjc-arc"/"-fobjc-arc", "-DRAZ_COMPARE"/' "$src/package.blood"
+cd "$src"
+"$root/.build/blood/bin/blood" build -o "$root/.build/compare-raz"

@@ -8,4 +8,7 @@ priv fn studio(app: App) needs { Mac } {
     Mac.row("pin", "Keep status visible", "Leave a small label below the notch", "", 34, toggle_style(app.ghost), app.notch)
     Mac.row("rectangle.on.rectangle", "Follow pointer", "Use the display under the pointer when an alert starts", "", 35, toggle_style(app.follow), true)
     Mac.row("eye.slash", "Hide device names", "Omit names when the default input changes", "", 29, toggle_style(app.hide_name), true)
+    Mac.group("Menu bar")
+    Mac.row("textformat", "Show status text", "Next to the raven icon", "", 20, toggle_style(app.text), true)
+    Mac.row("cursorarrow.click", "Click to toggle", "Right-click for the menu", "", 21, toggle_style(app.direct), !app.guard)
 }

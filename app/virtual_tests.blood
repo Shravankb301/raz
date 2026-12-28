@@ -1,0 +1,81 @@
+namespace raz
+
+test "Call mode requires exclusive control and a verified unmuted source" {
+    let app = ready_relay()
+    assert !virtual_ready(app)
+    app.key.phase = .Relay
+    assert virtual_ready(app)
+    app.key.borrow = true
+    assert !virtual_ready(app)
+    app.key.borrow = false
+    app.guard = true
+    assert !virtual_ready(app)
+    app.guard = false
+    app.key.calibrated = false
+    assert !virtual_ready(app)
+    app.key.calibrated = true
+    app.relay.phase = .Finishing
+    assert !virtual_ready(app)
+    app.relay.phase = .Idle
+    app.vm = 2
+    assert !virtual_ready(app)
+    app.vm = 0
+    for state in [State.Muted, State.Unsupported, State.Unknown, State.Missing] {
+        app.input.state = state
+        assert !virtual_ready(app)
+    }
+    for action in [200u32,201,202,203,204,205,206,207] { assert !safe_action(action) }
+}
+
+test "Room audio is dropped at the press and a hold requires new consent" {
+    let gate = step(Gate {}, .Reset).gate
+    gate = step(gate, .Down).gate
+    gate = step(gate, .Up).gate
+    for _ in 0..DELAY { gate = step(gate, .Tick).gate }
+    assert step(gate, .Tick).output is .Room
+    let pressed = step(gate, .Down)
+    assert pressed.output is .Drop
+    gate = pressed.gate
+    for _ in 1..HOLD { gate = step(gate, .Tick).gate }
+    let commit = step(gate, .Tick)
+    assert commit.output is .Commit
+    gate = step(commit.gate, .Up).gate
+    assert gate.mode is .Muted
+    assert step(gate, .Tick).output is .Drop
+    assert step(gate, .Fault).gate.mode is .Locked
+}
+
+test "Low latency skips only the room delay, never the gate or hold decision" {
+    for direct in [false, true] {
+        let stream = open_stream()
+        let room: Vec<u8> = []
+        let source: Vec<u8> = []
+        let local: Vec<u8> = []
+        for _ in 0..BYTES {
+            room.push(255)
+            source.push(17)
+        }
+        for _ in 0..(PENDING+BYTES) { local.push(0) }
+        for event in [Event.Reset, Event.Down, Event.Up] {
+            assert process(mut stream, event, source[0..BYTES], mut room, mut local, direct) == 0
+            for j in 0..BYTES { assert room[j] == 0 }
+        }
+        for i in 0..(DELAY+1) {
+            assert process(mut stream, .Tick, source[0..BYTES], mut room, mut local, direct) == 0
+            let expected = if direct || i == DELAY { 17u8 } else { 0u8 }
+            for j in 0..BYTES { assert room[j] == expected }
+        }
+        for j in 0..BYTES { source[j] = 99 }
+        for i in 0..(HOLD+1) {
+            let event = if i == 0 { Event.Down } else { Event.Tick }
+            let used = process(mut stream, event, source[0..BYTES], mut room, mut local, direct)
+            if i < HOLD { assert used == 0 } else { assert used == PENDING+BYTES }
+            for j in 0..BYTES { assert room[j] == 0 }
+            for j in 0..used { assert local[j] == 99 }
+        }
+        for event in [Event.Up, Event.Tick, Event.Fault, Event.Tick] {
+            assert process(mut stream, event, source[0..BYTES], mut room, mut local, direct) == 0
+            for j in 0..BYTES { assert room[j] == 0 }
+        }
+    }
+}

@@ -39,7 +39,7 @@ priv fn route_overlay(app: App, old: str) -> Overlay {
 priv fn flash(app: App, handoff: bool, old: str) needs { Mac } {
     let hud = if handoff { route_overlay(app, old) } else { current_overlay(app) }
     let pin = (app.notch && app.ghost) || app.loan.id != 0 || app.risk
-    Mac.flash(hud.icon, hud.title, hud.note, hud.badge, hud.tone, hud.expanded, pin, app.follow)
+    Mac.flash(hud.icon, hud.title, hud.note, hud.badge, hud.tone, hud.expanded, pin, app.follow, app.risk || app.loan.id != 0)
 }
 
 // These values never go to the status item, hardware or desktop HUD.

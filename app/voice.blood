@@ -6,7 +6,7 @@ priv const LOAN_MS: u32 = 10000
 
 priv fn loan_allowed(app: App, fresh: Input) -> bool {
     !app.read_only && !app.guard && !app.risk && app.loan.id == 0 &&
-    app.key.phase is .Active && app.key.borrow && app.key.calibrated && app.key.held &&
+    (app.key.phase is .Active | .Relay) && app.key.borrow && app.key.calibrated && app.key.held &&
     app.input == fresh && fresh.epoch != 0 && fresh.state is .Muted && can_toggle(fresh)
 }
 
@@ -68,5 +68,5 @@ priv fn pause_control(mut key: Key) {
     key.borrow = false
     key.calibrated = false
     key.measuring = false
-    if key.phase is .Active | .Detected { key.phase = .Testing }
+    if key.phase is .Active | .Detected | .Relay { key.phase = .Testing }
 }

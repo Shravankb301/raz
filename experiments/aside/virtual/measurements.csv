@@ -1,0 +1,919 @@
+version_and_mode,call,metric,sample,ms
+5.2 baseline,1,received,1,65.273375
+5.2 baseline,1,received,2,74.656583
+5.2 baseline,1,received,3,75.454291
+5.2 baseline,1,received,4,65.018541
+5.2 baseline,1,received,5,65.868583
+5.2 baseline,1,received,6,68.635166
+5.2 baseline,1,received,7,67.469708
+5.2 baseline,1,received,8,67.800584
+5.2 baseline,1,received,9,68.360209
+5.2 baseline,1,received,10,69.998916
+5.2 baseline,1,received,11,71.948167
+5.2 baseline,1,received,12,71.137917
+5.2 baseline,1,received,13,71.102375
+5.2 baseline,1,received,14,71.301333
+5.2 baseline,1,received,15,72.957625
+5.2 baseline,1,received,16,74.416208
+5.2 baseline,1,received,17,74.832125
+5.2 baseline,1,received,18,74.814792
+5.2 baseline,1,received,19,74.953084
+5.2 baseline,1,received,20,65.224958
+5.2 baseline,1,received,21,68.150833
+5.2 baseline,1,received,22,66.604208
+5.2 baseline,1,received,23,67.042834
+5.2 baseline,1,received,24,67.353083
+5.2 baseline,1,received,25,69.215833
+5.2 baseline,1,received,26,68.792666
+5.2 baseline,1,received,27,69.41425
+5.2 baseline,1,received,28,69.777584
+5.2 baseline,1,received,29,71.192583
+5.2 baseline,1,received,30,73.178417
+5.2 baseline,1,received,31,71.895291
+5.2 baseline,1,received,32,72.495416
+5.2 baseline,1,received,33,72.677667
+5.2 baseline,1,received,34,74.592125
+5.2 baseline,1,received,35,65.958959
+5.2 baseline,1,received,36,64.39325
+5.2 baseline,1,received,37,64.999125
+5.2 baseline,1,received,38,65.424708
+5.2 baseline,1,received,39,66.809167
+5.2 baseline,1,received,40,69.064208
+5.2 baseline,1,received,41,67.8495
+5.2 baseline,1,received,42,68.025959
+5.2 baseline,1,received,43,68.999333
+5.2 baseline,1,received,44,70.66275
+5.2 baseline,1,received,45,72.021167
+5.2 baseline,1,received,46,71.468166
+5.2 baseline,1,received,47,71.565417
+5.2 baseline,1,received,48,72.086458
+5.2 baseline,1,far-end,1,179.988458
+5.2 baseline,1,far-end,2,163.510041
+5.2 baseline,1,far-end,3,168.243708
+5.2 baseline,1,far-end,4,177.337708
+5.2 baseline,1,far-end,5,177.280958
+5.2 baseline,1,far-end,6,167.332958
+5.2 baseline,1,far-end,7,178.078083
+5.2 baseline,1,far-end,8,183.786834
+5.2 baseline,1,far-end,9,170.495417
+5.2 baseline,1,far-end,10,170.072666
+5.2 baseline,1,far-end,11,174.174834
+5.2 baseline,1,far-end,12,161.686208
+5.2 baseline,1,far-end,13,162.019
+5.2 baseline,1,far-end,14,174.76575
+5.2 baseline,1,far-end,15,175.892458
+5.2 baseline,1,far-end,16,164.812458
+5.2 baseline,1,far-end,17,177.559541
+5.2 baseline,1,far-end,18,173.426208
+5.2 baseline,1,far-end,19,164.157125
+5.2 baseline,1,far-end,20,170.012167
+5.2 baseline,1,far-end,21,181.789625
+5.2 baseline,1,far-end,22,172.401792
+5.2 baseline,1,far-end,23,168.942959
+5.2 baseline,1,far-end,24,176.503917
+5.2 baseline,1,far-end,25,174.9595
+5.2 baseline,1,far-end,26,179.433041
+5.2 baseline,1,far-end,27,183.594709
+5.2 baseline,1,far-end,28,169.206834
+5.2 baseline,1,far-end,29,161.568708
+5.2 baseline,1,far-end,30,177.419167
+5.2 baseline,1,far-end,31,164.706291
+5.2 baseline,1,far-end,32,163.439708
+5.2 baseline,1,far-end,33,175.048917
+5.2 baseline,1,far-end,34,177.0045
+5.2 baseline,1,far-end,35,171.172917
+5.2 baseline,1,far-end,36,177.636041
+5.2 baseline,1,far-end,37,177.925709
+5.2 baseline,1,far-end,38,169.805541
+5.2 baseline,1,far-end,39,167.829375
+5.2 baseline,1,far-end,40,179.591792
+5.2 baseline,1,far-end,41,167.814958
+5.2 baseline,1,far-end,42,170.721292
+5.2 baseline,1,far-end,43,179.071083
+5.2 baseline,1,far-end,44,175.434917
+5.2 baseline,1,far-end,45,164.363959
+5.2 baseline,1,far-end,46,176.9975
+5.2 baseline,1,far-end,47,169.814792
+5.2 baseline,1,far-end,48,165.956833
+5.2 baseline,1,key-to-hud,1,15.665334
+5.2 baseline,1,key-to-hud,2,6.756084
+5.2 baseline,1,key-to-hud,3,7.197458
+5.2 baseline,1,key-to-hud,4,6.172708
+5.2 baseline,1,key-to-hud,5,7.764167
+5.2 baseline,1,key-to-hud,6,11.350417
+5.2 baseline,2,received,1,66.374625
+5.2 baseline,2,received,2,65.421833
+5.2 baseline,2,received,3,64.870833
+5.2 baseline,2,received,4,66.259667
+5.2 baseline,2,received,5,67.615667
+5.2 baseline,2,received,6,69.436291
+5.2 baseline,2,received,7,68.370209
+5.2 baseline,2,received,8,68.953167
+5.2 baseline,2,received,9,69.635125
+5.2 baseline,2,received,10,70.296375
+5.2 baseline,2,received,11,72.898542
+5.2 baseline,2,received,12,72.34475
+5.2 baseline,2,received,13,72.566375
+5.2 baseline,2,received,14,72.839
+5.2 baseline,2,received,15,73.614791
+5.2 baseline,2,received,16,65.374458
+5.2 baseline,2,received,17,75.018417
+5.2 baseline,2,received,18,74.993209
+5.2 baseline,2,received,19,65.054792
+5.2 baseline,2,received,20,66.1385
+5.2 baseline,2,received,21,68.785208
+5.2 baseline,2,received,22,68.498084
+5.2 baseline,2,received,23,68.555625
+5.2 baseline,2,received,24,68.174875
+5.2 baseline,2,received,25,70.916833
+5.2 baseline,2,received,26,69.83425
+5.2 baseline,2,received,27,70.226333
+5.2 baseline,2,received,28,70.665875
+5.2 baseline,2,received,29,71.71825
+5.2 baseline,2,received,30,74.619166
+5.2 baseline,2,received,31,73.789167
+5.2 baseline,2,received,32,72.96
+5.2 baseline,2,received,33,73.755416
+5.2 baseline,2,received,34,64.547625
+5.2 baseline,2,received,35,66.71175
+5.2 baseline,2,received,36,66.407
+5.2 baseline,2,received,37,66.506625
+5.2 baseline,2,received,38,66.363709
+5.2 baseline,2,received,39,68.072041
+5.2 baseline,2,received,40,70.519709
+5.2 baseline,2,received,41,69.196583
+5.2 baseline,2,received,42,67.795084
+5.2 baseline,2,received,43,69.566458
+5.2 baseline,2,received,44,71.509042
+5.2 baseline,2,received,45,73.114125
+5.2 baseline,2,received,46,72.779167
+5.2 baseline,2,received,47,73.203375
+5.2 baseline,2,received,48,73.480583
+5.2 baseline,2,far-end,1,177.894834
+5.2 baseline,2,far-end,2,168.514041
+5.2 baseline,2,far-end,3,169.077292
+5.2 baseline,2,far-end,4,178.09575
+5.2 baseline,2,far-end,5,183.749917
+5.2 baseline,2,far-end,6,173.229125
+5.2 baseline,2,far-end,7,178.964917
+5.2 baseline,2,far-end,8,182.473
+5.2 baseline,2,far-end,9,169.956792
+5.2 baseline,2,far-end,10,174.504
+5.2 baseline,2,far-end,11,180.106917
+5.2 baseline,2,far-end,12,166.218458
+5.2 baseline,2,far-end,13,164.947875
+5.2 baseline,2,far-end,14,171.492459
+5.2 baseline,2,far-end,15,178.54225
+5.2 baseline,2,far-end,16,169.176916
+5.2 baseline,2,far-end,17,175.098333
+5.2 baseline,2,far-end,18,178.389167
+5.2 baseline,2,far-end,19,169.250792
+5.2 baseline,2,far-end,20,166.7025
+5.2 baseline,2,far-end,21,182.563083
+5.2 baseline,2,far-end,22,167.384125
+5.2 baseline,2,far-end,23,171.391667
+5.2 baseline,2,far-end,24,183.354458
+5.2 baseline,2,far-end,25,172.465125
+5.2 baseline,2,far-end,26,182.284583
+5.2 baseline,2,far-end,27,180.9805
+5.2 baseline,2,far-end,28,174.295375
+5.2 baseline,2,far-end,29,160.726041
+5.2 baseline,2,far-end,30,175.639
+5.2 baseline,2,far-end,31,163.489125
+5.2 baseline,2,far-end,32,167.98975
+5.2 baseline,2,far-end,33,177.109708
+5.2 baseline,2,far-end,34,175.928458
+5.2 baseline,2,far-end,35,170.554167
+5.2 baseline,2,far-end,36,178.577583
+5.2 baseline,2,far-end,37,180.694208
+5.2 baseline,2,far-end,38,166.742292
+5.2 baseline,2,far-end,39,172.097625
+5.2 baseline,2,far-end,40,182.379084
+5.2 baseline,2,far-end,41,170.928542
+5.2 baseline,2,far-end,42,167.385834
+5.2 baseline,2,far-end,43,184.02925
+5.2 baseline,2,far-end,44,178.545
+5.2 baseline,2,far-end,45,166.7805
+5.2 baseline,2,far-end,46,174.9875
+5.2 baseline,2,far-end,47,173.243208
+5.2 baseline,2,far-end,48,169.091375
+5.2 baseline,2,key-to-hud,1,10.77675
+5.2 baseline,2,key-to-hud,2,15.20125
+5.2 baseline,2,key-to-hud,3,14.973625
+5.2 baseline,2,key-to-hud,4,17.611791
+5.2 baseline,2,key-to-hud,5,14.37375
+5.2 baseline,2,key-to-hud,6,17.800583
+5.2 baseline,3,received,1,71.651167
+5.2 baseline,3,received,2,70.809125
+5.2 baseline,3,received,3,71.114292
+5.2 baseline,3,received,4,71.274375
+5.2 baseline,3,received,5,72.90525
+5.2 baseline,3,received,6,74.62375
+5.2 baseline,3,received,7,74.6495
+5.2 baseline,3,received,8,73.83125
+5.2 baseline,3,received,9,75.288667
+5.2 baseline,3,received,10,66.098167
+5.2 baseline,3,received,11,67.8
+5.2 baseline,3,received,12,67.225292
+5.2 baseline,3,received,13,67.265792
+5.2 baseline,3,received,14,68.094292
+5.2 baseline,3,received,15,68.471542
+5.2 baseline,3,received,16,70.974166
+5.2 baseline,3,received,17,70.373666
+5.2 baseline,3,received,18,70.788833
+5.2 baseline,3,received,19,70.714583
+5.2 baseline,3,received,20,71.999584
+5.2 baseline,3,received,21,74.123625
+5.2 baseline,3,received,22,73.742375
+5.2 baseline,3,received,23,73.618583
+5.2 baseline,3,received,24,74.55625
+5.2 baseline,3,received,25,76.251125
+5.2 baseline,3,received,26,75.159
+5.2 baseline,3,received,27,75.793709
+5.2 baseline,3,received,28,76.627375
+5.2 baseline,3,received,29,66.775167
+5.2 baseline,3,received,30,69.467
+5.2 baseline,3,received,31,67.680333
+5.2 baseline,3,received,32,67.995417
+5.2 baseline,3,received,33,69.297167
+5.2 baseline,3,received,34,69.778208
+5.2 baseline,3,received,35,72.856459
+5.2 baseline,3,received,36,71.981166
+5.2 baseline,3,received,37,72.154792
+5.2 baseline,3,received,38,72.113375
+5.2 baseline,3,received,39,73.973417
+5.2 baseline,3,received,40,75.556833
+5.2 baseline,3,received,41,75.203292
+5.2 baseline,3,received,42,75.031333
+5.2 baseline,3,received,43,76.043584
+5.2 baseline,3,received,44,77.275042
+5.2 baseline,3,received,45,68.407875
+5.2 baseline,3,received,46,67.682875
+5.2 baseline,3,received,47,67.045167
+5.2 baseline,3,received,48,68.064458
+5.2 baseline,3,far-end,1,173.690959
+5.2 baseline,3,far-end,2,163.807833
+5.2 baseline,3,far-end,3,161.303084
+5.2 baseline,3,far-end,4,172.3545
+5.2 baseline,3,far-end,5,175.6875
+5.2 baseline,3,far-end,6,167.690917
+5.2 baseline,3,far-end,7,175.71575
+5.2 baseline,3,far-end,8,175.886416
+5.2 baseline,3,far-end,9,169.623625
+5.2 baseline,3,far-end,10,168.594875
+5.2 baseline,3,far-end,11,170.138333
+5.2 baseline,3,far-end,12,159.783292
+5.2 baseline,3,far-end,13,156.700459
+5.2 baseline,3,far-end,14,171.992875
+5.2 baseline,3,far-end,15,168.219167
+5.2 baseline,3,far-end,16,166.414708
+5.2 baseline,3,far-end,17,172.292041
+5.2 baseline,3,far-end,18,169.974125
+5.2 baseline,3,far-end,19,161.870292
+5.2 baseline,3,far-end,20,162.945917
+5.2 baseline,3,far-end,21,176.106833
+5.2 baseline,3,far-end,22,165.952209
+5.2 baseline,3,far-end,23,164.152875
+5.2 baseline,3,far-end,24,176.434959
+5.2 baseline,3,far-end,25,178.641916
+5.2 baseline,3,far-end,26,178.953166
+5.2 baseline,3,far-end,27,178.965334
+5.2 baseline,3,far-end,28,178.522125
+5.2 baseline,3,far-end,29,182.066708
+5.2 baseline,3,far-end,30,173.9965
+5.2 baseline,3,far-end,31,181.260166
+5.2 baseline,3,far-end,32,184.259584
+5.2 baseline,3,far-end,33,171.1085
+5.2 baseline,3,far-end,34,169.430375
+5.2 baseline,3,far-end,35,188.946542
+5.2 baseline,3,far-end,36,172.189416
+5.2 baseline,3,far-end,37,175.13
+5.2 baseline,3,far-end,38,183.766542
+5.2 baseline,3,far-end,39,184.253167
+5.2 baseline,3,far-end,40,175.136333
+5.2 baseline,3,far-end,41,186.336042
+5.2 baseline,3,far-end,42,189.448708
+5.2 baseline,3,far-end,43,175.168209
+5.2 baseline,3,far-end,44,170.306333
+5.2 baseline,3,far-end,45,181.625833
+5.2 baseline,3,far-end,46,173.667875
+5.2 baseline,3,far-end,47,166.944208
+5.2 baseline,3,far-end,48,178.85675
+5.2 baseline,3,key-to-hud,1,14.417375
+5.2 baseline,3,key-to-hud,2,4.527417
+5.2 baseline,3,key-to-hud,3,5.533333
+5.2 baseline,3,key-to-hud,4,7.885125
+5.2 baseline,3,key-to-hud,5,5.586458
+5.2 baseline,3,key-to-hud,6,9.48125
+5.3 default,1,received,1,48.698833
+5.3 default,1,received,2,48.666042
+5.3 default,1,received,3,48.0655
+5.3 default,1,received,4,49.16525
+5.3 default,1,received,5,50.659792
+5.3 default,1,received,6,52.767583
+5.3 default,1,received,7,51.81475
+5.3 default,1,received,8,51.354417
+5.3 default,1,received,9,52.43675
+5.3 default,1,received,10,53.33
+5.3 default,1,received,11,55.580834
+5.3 default,1,received,12,54.521542
+5.3 default,1,received,13,55.118917
+5.3 default,1,received,14,54.588958
+5.3 default,1,received,15,57.078291
+5.3 default,1,received,16,48.282792
+5.3 default,1,received,17,45.042
+5.3 default,1,received,18,47.9355
+5.3 default,1,received,19,48.880542
+5.3 default,1,received,20,50.204292
+5.3 default,1,received,21,51.238958
+5.3 default,1,received,22,50.548791
+5.3 default,1,received,23,51.245917
+5.3 default,1,received,24,51.715209
+5.3 default,1,received,25,53.347084
+5.3 default,1,received,26,52.769541
+5.3 default,1,received,27,53.223709
+5.3 default,1,received,28,53.469917
+5.3 default,1,received,29,53.953416
+5.3 default,1,received,30,56.734709
+5.3 default,1,received,31,56.075583
+5.3 default,1,received,32,56.507708
+5.3 default,1,received,33,57.559625
+5.3 default,1,received,34,47.560291
+5.3 default,1,received,35,49.702583
+5.3 default,1,received,36,46.353833
+5.3 default,1,received,37,49.436208
+5.3 default,1,received,38,48.440334
+5.3 default,1,received,39,50.718625
+5.3 default,1,received,40,53.375459
+5.3 default,1,received,41,52.670875
+5.3 default,1,received,42,51.122875
+5.3 default,1,received,43,53.631916
+5.3 default,1,received,44,54.3445
+5.3 default,1,received,45,56.057042
+5.3 default,1,received,46,55.309875
+5.3 default,1,received,47,56.001333
+5.3 default,1,received,48,56.974709
+5.3 default,1,far-end,1,153.804875
+5.3 default,1,far-end,2,162.540167
+5.3 default,1,far-end,3,162.735125
+5.3 default,1,far-end,4,152.855
+5.3 default,1,far-end,5,153.558667
+5.3 default,1,far-end,6,168.890041
+5.3 default,1,far-end,7,155.354
+5.3 default,1,far-end,8,153.01725
+5.3 default,1,far-end,9,163.6355
+5.3 default,1,far-end,10,167.087875
+5.3 default,1,far-end,11,144.720209
+5.3 default,1,far-end,12,160.188959
+5.3 default,1,far-end,13,156.976542
+5.3 default,1,far-end,14,146.69175
+5.3 default,1,far-end,15,151.190083
+5.3 default,1,far-end,16,161.040625
+5.3 default,1,far-end,17,147.79875
+5.3 default,1,far-end,18,148.526834
+5.3 default,1,far-end,19,164.626167
+5.3 default,1,far-end,20,162.056542
+5.3 default,1,far-end,21,155.216458
+5.3 default,1,far-end,22,163.864083
+5.3 default,1,far-end,23,165.334042
+5.3 default,1,far-end,24,153.087792
+5.3 default,1,far-end,25,165.182667
+5.3 default,1,far-end,26,154.643833
+5.3 default,1,far-end,27,153.802459
+5.3 default,1,far-end,28,167.348458
+5.3 default,1,far-end,29,156.772875
+5.3 default,1,far-end,30,153.934709
+5.3 default,1,far-end,31,161.094917
+5.3 default,1,far-end,32,161.498375
+5.3 default,1,far-end,33,147.071708
+5.3 default,1,far-end,34,153.185583
+5.3 default,1,far-end,35,163.56525
+5.3 default,1,far-end,36,150.988458
+5.3 default,1,far-end,37,152.934917
+5.3 default,1,far-end,38,161.1215
+5.3 default,1,far-end,39,164.58475
+5.3 default,1,far-end,40,154.764084
+5.3 default,1,far-end,41,170.107
+5.3 default,1,far-end,42,163.780583
+5.3 default,1,far-end,43,157.627541
+5.3 default,1,far-end,44,154.504167
+5.3 default,1,far-end,45,159.066083
+5.3 default,1,far-end,46,147.691
+5.3 default,1,far-end,47,150.806291
+5.3 default,1,far-end,48,161.188084
+5.3 default,1,key-to-hud,1,1.398209
+5.3 default,1,key-to-hud,2,1.49075
+5.3 default,1,key-to-hud,3,2.174125
+5.3 default,1,key-to-hud,4,2.578708
+5.3 default,1,key-to-hud,5,2.453792
+5.3 default,1,key-to-hud,6,1.438125
+5.3 default,2,received,1,50.744458
+5.3 default,2,received,2,49.782375
+5.3 default,2,received,3,50.181042
+5.3 default,2,received,4,51.149667
+5.3 default,2,received,5,52.101417
+5.3 default,2,received,6,54.011542
+5.3 default,2,received,7,53.986958
+5.3 default,2,received,8,52.933375
+5.3 default,2,received,9,54.614667
+5.3 default,2,received,10,55.203417
+5.3 default,2,received,11,46.414042
+5.3 default,2,received,12,46.634834
+5.3 default,2,received,13,46.760083
+5.3 default,2,received,14,47.239292
+5.3 default,2,received,15,48.641375
+5.3 default,2,received,16,49.838375
+5.3 default,2,received,17,49.85725
+5.3 default,2,received,18,49.945041
+5.3 default,2,received,19,49.859542
+5.3 default,2,received,20,51.295167
+5.3 default,2,received,21,53.31625
+5.3 default,2,received,22,52.723333
+5.3 default,2,received,23,52.792791
+5.3 default,2,received,24,53.087416
+5.3 default,2,received,25,55.316
+5.3 default,2,received,26,54.954542
+5.3 default,2,received,27,54.989292
+5.3 default,2,received,28,55.286333
+5.3 default,2,received,29,57.040042
+5.3 default,2,received,30,48.195792
+5.3 default,2,received,31,48.134958
+5.3 default,2,received,32,47.983375
+5.3 default,2,received,33,47.884958
+5.3 default,2,received,34,49.336084
+5.3 default,2,received,35,50.971833
+5.3 default,2,received,36,50.672167
+5.3 default,2,received,37,50.459875
+5.3 default,2,received,38,51.683709
+5.3 default,2,received,39,52.986041
+5.3 default,2,received,40,54.33925
+5.3 default,2,received,41,54.760833
+5.3 default,2,received,42,54.188333
+5.3 default,2,received,43,54.484959
+5.3 default,2,received,44,56.313792
+5.3 default,2,received,45,47.834958
+5.3 default,2,received,46,47.096375
+5.3 default,2,received,47,46.313958
+5.3 default,2,received,48,48.128334
+5.3 default,2,far-end,1,151.192291
+5.3 default,2,far-end,2,144.653458
+5.3 default,2,far-end,3,142.272417
+5.3 default,2,far-end,4,157.104084
+5.3 default,2,far-end,5,157.066
+5.3 default,2,far-end,6,145.419334
+5.3 default,2,far-end,7,153.295458
+5.3 default,2,far-end,8,158.116667
+5.3 default,2,far-end,9,149.102917
+5.3 default,2,far-end,10,145.991375
+5.3 default,2,far-end,11,150.626167
+5.3 default,2,far-end,12,151.302875
+5.3 default,2,far-end,13,148.69175
+5.3 default,2,far-end,14,148.247875
+5.3 default,2,far-end,15,149.959708
+5.3 default,2,far-end,16,143.146333
+5.3 default,2,far-end,17,150.222584
+5.3 default,2,far-end,18,154.443125
+5.3 default,2,far-end,19,144.373875
+5.3 default,2,far-end,20,143.7555
+5.3 default,2,far-end,21,156.003
+5.3 default,2,far-end,22,146.54225
+5.3 default,2,far-end,23,147.849083
+5.3 default,2,far-end,24,157.45875
+5.3 default,2,far-end,25,168.600292
+5.3 default,2,far-end,26,158.049292
+5.3 default,2,far-end,27,159.31475
+5.3 default,2,far-end,28,168.651708
+5.3 default,2,far-end,29,158.770333
+5.3 default,2,far-end,30,153.044875
+5.3 default,2,far-end,31,159.597833
+5.3 default,2,far-end,32,163.719292
+5.3 default,2,far-end,33,153.057333
+5.3 default,2,far-end,34,154.86325
+5.3 default,2,far-end,35,160.835
+5.3 default,2,far-end,36,153.07675
+5.3 default,2,far-end,37,151.615375
+5.3 default,2,far-end,38,167.48625
+5.3 default,2,far-end,39,170.329916
+5.3 default,2,far-end,40,157.250625
+5.3 default,2,far-end,41,168.541875
+5.3 default,2,far-end,42,169.111625
+5.3 default,2,far-end,43,157.652834
+5.3 default,2,far-end,44,160.192209
+5.3 default,2,far-end,45,158.566291
+5.3 default,2,far-end,46,151.018625
+5.3 default,2,far-end,47,151.725708
+5.3 default,2,far-end,48,162.5015
+5.3 default,2,key-to-hud,1,5.551958
+5.3 default,2,key-to-hud,2,5.083166
+5.3 default,2,key-to-hud,3,1.942959
+5.3 default,2,key-to-hud,4,1.594917
+5.3 default,2,key-to-hud,5,3.454042
+5.3 default,2,key-to-hud,6,3.27975
+5.3 default,3,received,1,53.885667
+5.3 default,3,received,2,53.20525
+5.3 default,3,received,3,52.755584
+5.3 default,3,received,4,53.91325
+5.3 default,3,received,5,55.74825
+5.3 default,3,received,6,46.766416
+5.3 default,3,received,7,46.329125
+5.3 default,3,received,8,45.862084
+5.3 default,3,received,9,46.65125
+5.3 default,3,received,10,47.116083
+5.3 default,3,received,11,50.199459
+5.3 default,3,received,12,49.388167
+5.3 default,3,received,13,48.888334
+5.3 default,3,received,14,50.365667
+5.3 default,3,received,15,51.277709
+5.3 default,3,received,16,53.485959
+5.3 default,3,received,17,52.101541
+5.3 default,3,received,18,52.519208
+5.3 default,3,received,19,53.146583
+5.3 default,3,received,20,54.340833
+5.3 default,3,received,21,46.26625
+5.3 default,3,received,22,55.43675
+5.3 default,3,received,23,55.053917
+5.3 default,3,received,24,45.934459
+5.3 default,3,received,25,47.231208
+5.3 default,3,received,26,47.075083
+5.3 default,3,received,27,47.523833
+5.3 default,3,received,28,47.638042
+5.3 default,3,received,29,49.458666
+5.3 default,3,received,30,51.714167
+5.3 default,3,received,31,50.732917
+5.3 default,3,received,32,50.710375
+5.3 default,3,received,33,50.906541
+5.3 default,3,received,34,52.502291
+5.3 default,3,received,35,54.956208
+5.3 default,3,received,36,53.605708
+5.3 default,3,received,37,53.639
+5.3 default,3,received,38,55.061542
+5.3 default,3,received,39,45.691042
+5.3 default,3,received,40,46.917291
+5.3 default,3,received,41,46.607709
+5.3 default,3,received,42,46.945083
+5.3 default,3,received,43,46.962917
+5.3 default,3,received,44,48.169583
+5.3 default,3,received,45,49.797584
+5.3 default,3,received,46,49.554833
+5.3 default,3,received,47,49.810541
+5.3 default,3,received,48,50.75325
+5.3 default,3,far-end,1,158.309583
+5.3 default,3,far-end,2,145.311042
+5.3 default,3,far-end,3,144.569167
+5.3 default,3,far-end,4,154.728459
+5.3 default,3,far-end,5,159.192667
+5.3 default,3,far-end,6,153.096041
+5.3 default,3,far-end,7,159.387792
+5.3 default,3,far-end,8,161.43025
+5.3 default,3,far-end,9,147.939333
+5.3 default,3,far-end,10,147.189458
+5.3 default,3,far-end,11,154.274959
+5.3 default,3,far-end,12,151.506875
+5.3 default,3,far-end,13,149.7215
+5.3 default,3,far-end,14,151.60875
+5.3 default,3,far-end,15,155.265709
+5.3 default,3,far-end,16,144.523917
+5.3 default,3,far-end,17,155.947916
+5.3 default,3,far-end,18,156.346708
+5.3 default,3,far-end,19,139.346458
+5.3 default,3,far-end,20,148.02875
+5.3 default,3,far-end,21,155.21825
+5.3 default,3,far-end,22,145.757041
+5.3 default,3,far-end,23,149.555542
+5.3 default,3,far-end,24,155.82375
+5.3 default,3,far-end,25,148.825
+5.3 default,3,far-end,26,161.489375
+5.3 default,3,far-end,27,163.820958
+5.3 default,3,far-end,28,149.289125
+5.3 default,3,far-end,29,151.145666
+5.3 default,3,far-end,30,153.928125
+5.3 default,3,far-end,31,142.493292
+5.3 default,3,far-end,32,137.957416
+5.3 default,3,far-end,33,154.333083
+5.3 default,3,far-end,34,158.282458
+5.3 default,3,far-end,35,146.836417
+5.3 default,3,far-end,36,155.704958
+5.3 default,3,far-end,37,158.657042
+5.3 default,3,far-end,38,148.147542
+5.3 default,3,far-end,39,144.171084
+5.3 default,3,far-end,40,161.116333
+5.3 default,3,far-end,41,149.17525
+5.3 default,3,far-end,42,145.239708
+5.3 default,3,far-end,43,159.456334
+5.3 default,3,far-end,44,163.440458
+5.3 default,3,far-end,45,142.263125
+5.3 default,3,far-end,46,148.364333
+5.3 default,3,far-end,47,153.12975
+5.3 default,3,far-end,48,140.641917
+5.3 default,3,key-to-hud,1,2.842833
+5.3 default,3,key-to-hud,2,2.739
+5.3 default,3,key-to-hud,3,1.458625
+5.3 default,3,key-to-hud,4,2.315334
+5.3 default,3,key-to-hud,5,2.019375
+5.3 default,3,key-to-hud,6,1.925417
+5.3 Low latency,1,received,1,10.980125
+5.3 Low latency,1,received,2,11.080625
+5.3 Low latency,1,received,3,10.768
+5.3 Low latency,1,received,4,10.859166
+5.3 Low latency,1,received,5,13.074959
+5.3 Low latency,1,received,6,14.534041
+5.3 Low latency,1,received,7,14.057583
+5.3 Low latency,1,received,8,13.416875
+5.3 Low latency,1,received,9,14.764708
+5.3 Low latency,1,received,10,4.808667
+5.3 Low latency,1,received,11,7.470875
+5.3 Low latency,1,received,12,6.642167
+5.3 Low latency,1,received,13,6.975542
+5.3 Low latency,1,received,14,4.5085
+5.3 Low latency,1,received,15,6.19975
+5.3 Low latency,1,received,16,10.881166
+5.3 Low latency,1,received,17,10.323708
+5.3 Low latency,1,received,18,9.975166
+5.3 Low latency,1,received,19,10.15325
+5.3 Low latency,1,received,20,12.228709
+5.3 Low latency,1,received,21,14.174042
+5.3 Low latency,1,received,22,12.73925
+5.3 Low latency,1,received,23,12.633959
+5.3 Low latency,1,received,24,13.403167
+5.3 Low latency,1,received,25,5.765458
+5.3 Low latency,1,received,26,4.129416
+5.3 Low latency,1,received,27,15.226167
+5.3 Low latency,1,received,28,4.9265
+5.3 Low latency,1,received,29,6.860042
+5.3 Low latency,1,received,30,8.087834
+5.3 Low latency,1,received,31,7.773417
+5.3 Low latency,1,received,32,7.542125
+5.3 Low latency,1,received,33,8.912166
+5.3 Low latency,1,received,34,7.12525
+5.3 Low latency,1,received,35,11.849625
+5.3 Low latency,1,received,36,10.856042
+5.3 Low latency,1,received,37,11.724208
+5.3 Low latency,1,received,38,9.910209
+5.3 Low latency,1,received,39,13.02875
+5.3 Low latency,1,received,40,15.718584
+5.3 Low latency,1,received,41,14.607458
+5.3 Low latency,1,received,42,14.767166
+5.3 Low latency,1,received,43,15.210958
+5.3 Low latency,1,received,44,6.205833
+5.3 Low latency,1,received,45,8.469917
+5.3 Low latency,1,received,46,6.975083
+5.3 Low latency,1,received,47,6.990375
+5.3 Low latency,1,received,48,7.845041
+5.3 Low latency,1,far-end,1,101.013541
+5.3 Low latency,1,far-end,2,110.168583
+5.3 Low latency,1,far-end,3,114.189584
+5.3 Low latency,1,far-end,4,102.073
+5.3 Low latency,1,far-end,5,104.016667
+5.3 Low latency,1,far-end,6,115.056416
+5.3 Low latency,1,far-end,7,104.502166
+5.3 Low latency,1,far-end,8,107.561042
+5.3 Low latency,1,far-end,9,116.201
+5.3 Low latency,1,far-end,10,117.410542
+5.3 Low latency,1,far-end,11,111.189917
+5.3 Low latency,1,far-end,12,120.754875
+5.3 Low latency,1,far-end,13,122.968292
+5.3 Low latency,1,far-end,14,106.304292
+5.3 Low latency,1,far-end,15,104.464875
+5.3 Low latency,1,far-end,16,112.983791
+5.3 Low latency,1,far-end,17,102.347792
+5.3 Low latency,1,far-end,18,101.057875
+5.3 Low latency,1,far-end,19,111.062667
+5.3 Low latency,1,far-end,20,114.823459
+5.3 Low latency,1,far-end,21,101.682292
+5.3 Low latency,1,far-end,22,111.835666
+5.3 Low latency,1,far-end,23,113.175334
+5.3 Low latency,1,far-end,24,104.744584
+5.3 Low latency,1,far-end,25,121.26125
+5.3 Low latency,1,far-end,26,110.028708
+5.3 Low latency,1,far-end,27,104.508625
+5.3 Low latency,1,far-end,28,122.310542
+5.3 Low latency,1,far-end,29,122.271834
+5.3 Low latency,1,far-end,30,113.200917
+5.3 Low latency,1,far-end,31,120.599084
+5.3 Low latency,1,far-end,32,119.908833
+5.3 Low latency,1,far-end,33,114.091916
+5.3 Low latency,1,far-end,34,101.891541
+5.3 Low latency,1,far-end,35,117.760167
+5.3 Low latency,1,far-end,36,102.925
+5.3 Low latency,1,far-end,37,103.421292
+5.3 Low latency,1,far-end,38,113.343459
+5.3 Low latency,1,far-end,39,119.02025
+5.3 Low latency,1,far-end,40,109.894042
+5.3 Low latency,1,far-end,41,114.877833
+5.3 Low latency,1,far-end,42,114.200666
+5.3 Low latency,1,far-end,43,104.069583
+5.3 Low latency,1,far-end,44,107.659792
+5.3 Low latency,1,far-end,45,124.615209
+5.3 Low latency,1,far-end,46,107.079708
+5.3 Low latency,1,far-end,47,110.237667
+5.3 Low latency,1,far-end,48,121.888541
+5.3 Low latency,1,key-to-hud,1,1.060458
+5.3 Low latency,1,key-to-hud,2,1.661792
+5.3 Low latency,1,key-to-hud,3,2.433167
+5.3 Low latency,1,key-to-hud,4,0.774334
+5.3 Low latency,1,key-to-hud,5,2.341125
+5.3 Low latency,1,key-to-hud,6,0.536375
+5.3 Low latency,2,received,1,11.717792
+5.3 Low latency,2,received,2,8.512042
+5.3 Low latency,2,received,3,10.764292
+5.3 Low latency,2,received,4,12.002208
+5.3 Low latency,2,received,5,12.843542
+5.3 Low latency,2,received,6,14.864583
+5.3 Low latency,2,received,7,13.927875
+5.3 Low latency,2,received,8,14.442583
+5.3 Low latency,2,received,9,14.543375
+5.3 Low latency,2,received,10,6.245583
+5.3 Low latency,2,received,11,8.127792
+5.3 Low latency,2,received,12,7.235666
+5.3 Low latency,2,received,13,7.2255
+5.3 Low latency,2,received,14,7.441542
+5.3 Low latency,2,received,15,8.533417
+5.3 Low latency,2,received,16,10.893709
+5.3 Low latency,2,received,17,10.1205
+5.3 Low latency,2,received,18,10.812584
+5.3 Low latency,2,received,19,10.583125
+5.3 Low latency,2,received,20,12.027584
+5.3 Low latency,2,received,21,14.565791
+5.3 Low latency,2,received,22,14.280833
+5.3 Low latency,2,received,23,14.1745
+5.3 Low latency,2,received,24,14.654084
+5.3 Low latency,2,received,25,5.984625
+5.3 Low latency,2,received,26,4.573209
+5.3 Low latency,2,received,27,4.982542
+5.3 Low latency,2,received,28,5.536125
+5.3 Low latency,2,received,29,6.797625
+5.3 Low latency,2,received,30,9.460917
+5.3 Low latency,2,received,31,8.709541
+5.3 Low latency,2,received,32,7.970958
+5.3 Low latency,2,received,33,8.92075
+5.3 Low latency,2,received,34,10.818875
+5.3 Low latency,2,received,35,12.242875
+5.3 Low latency,2,received,36,11.902167
+5.3 Low latency,2,received,37,11.292917
+5.3 Low latency,2,received,38,12.892667
+5.3 Low latency,2,received,39,13.38375
+5.3 Low latency,2,received,40,15.7175
+5.3 Low latency,2,received,41,14.9495
+5.3 Low latency,2,received,42,14.751792
+5.3 Low latency,2,received,43,15.585459
+5.3 Low latency,2,received,44,5.841291
+5.3 Low latency,2,received,45,8.219958
+5.3 Low latency,2,received,46,7.218458
+5.3 Low latency,2,received,47,6.3495
+5.3 Low latency,2,received,48,8.090459
+5.3 Low latency,2,far-end,1,114.495792
+5.3 Low latency,2,far-end,2,101.797125
+5.3 Low latency,2,far-end,3,103.8285
+5.3 Low latency,2,far-end,4,115.935458
+5.3 Low latency,2,far-end,5,115.48875
+5.3 Low latency,2,far-end,6,107.078
+5.3 Low latency,2,far-end,7,118.630042
+5.3 Low latency,2,far-end,8,117.130083
+5.3 Low latency,2,far-end,9,108.978625
+5.3 Low latency,2,far-end,10,110.2835
+5.3 Low latency,2,far-end,11,120.935625
+5.3 Low latency,2,far-end,12,112.47025
+5.3 Low latency,2,far-end,13,108.856042
+5.3 Low latency,2,far-end,14,122.092917
+5.3 Low latency,2,far-end,15,121.857375
+5.3 Low latency,2,far-end,16,102.000625
+5.3 Low latency,2,far-end,17,113.931542
+5.3 Low latency,2,far-end,18,113.28475
+5.3 Low latency,2,far-end,19,102.940458
+5.3 Low latency,2,far-end,20,101.328709
+5.3 Low latency,2,far-end,21,117.618
+5.3 Low latency,2,far-end,22,109.357583
+5.3 Low latency,2,far-end,23,107.492084
+5.3 Low latency,2,far-end,24,117.696792
+5.3 Low latency,2,far-end,25,106.428792
+5.3 Low latency,2,far-end,26,117.379709
+5.3 Low latency,2,far-end,27,117.212042
+5.3 Low latency,2,far-end,28,109.066292
+5.3 Low latency,2,far-end,29,111.461833
+5.3 Low latency,2,far-end,30,119.704292
+5.3 Low latency,2,far-end,31,110.696833
+5.3 Low latency,2,far-end,32,112.316208
+5.3 Low latency,2,far-end,33,123.0035
+5.3 Low latency,2,far-end,34,112.583041
+5.3 Low latency,2,far-end,35,104.183916
+5.3 Low latency,2,far-end,36,113.361792
+5.3 Low latency,2,far-end,37,111.230167
+5.3 Low latency,2,far-end,38,104.657167
+5.3 Low latency,2,far-end,39,106.726541
+5.3 Low latency,2,far-end,40,118.965625
+5.3 Low latency,2,far-end,41,108.536459
+5.3 Low latency,2,far-end,42,106.860208
+5.3 Low latency,2,far-end,43,118.251834
+5.3 Low latency,2,far-end,44,116.499041
+5.3 Low latency,2,far-end,45,111.232875
+5.3 Low latency,2,far-end,46,118.160958
+5.3 Low latency,2,far-end,47,121.359625
+5.3 Low latency,2,far-end,48,110.137917
+5.3 Low latency,2,key-to-hud,1,1.308375
+5.3 Low latency,2,key-to-hud,2,1.268667
+5.3 Low latency,2,key-to-hud,3,1.303
+5.3 Low latency,2,key-to-hud,4,2.232917
+5.3 Low latency,2,key-to-hud,5,2.586833
+5.3 Low latency,2,key-to-hud,6,1.755917
+5.3 Low latency,3,received,1,10.447541
+5.3 Low latency,3,received,2,9.502083
+5.3 Low latency,3,received,3,10.286208
+5.3 Low latency,3,received,4,10.594583
+5.3 Low latency,3,received,5,11.490417
+5.3 Low latency,3,received,6,14.00425
+5.3 Low latency,3,received,7,13.724125
+5.3 Low latency,3,received,8,13.2
+5.3 Low latency,3,received,9,14.227833
+5.3 Low latency,3,received,10,5.135583
+5.3 Low latency,3,received,11,6.321667
+5.3 Low latency,3,received,12,6.366042
+5.3 Low latency,3,received,13,6.321333
+5.3 Low latency,3,received,14,7.072292
+5.3 Low latency,3,received,15,7.7065
+5.3 Low latency,3,received,16,10.504292
+5.3 Low latency,3,received,17,9.453375
+5.3 Low latency,3,received,18,9.113167
+5.3 Low latency,3,received,19,9.675167
+5.3 Low latency,3,received,20,11.219459
+5.3 Low latency,3,received,21,13.733583
+5.3 Low latency,3,received,22,12.397541
+5.3 Low latency,3,received,23,12.98375
+5.3 Low latency,3,received,24,13.158917
+5.3 Low latency,3,received,25,4.793584
+5.3 Low latency,3,received,26,15.063167
+5.3 Low latency,3,received,27,14.954833
+5.3 Low latency,3,received,28,4.213334
+5.3 Low latency,3,received,29,6.112875
+5.3 Low latency,3,received,30,8.49375
+5.3 Low latency,3,received,31,7.710666
+5.3 Low latency,3,received,32,7.524292
+5.3 Low latency,3,received,33,7.925208
+5.3 Low latency,3,received,34,9.465375
+5.3 Low latency,3,received,35,10.863792
+5.3 Low latency,3,received,36,10.987125
+5.3 Low latency,3,received,37,10.924916
+5.3 Low latency,3,received,38,10.792042
+5.3 Low latency,3,received,39,12.718125
+5.3 Low latency,3,received,40,14.996042
+5.3 Low latency,3,received,41,13.439459
+5.3 Low latency,3,received,42,13.930791
+5.3 Low latency,3,received,43,14.26175
+5.3 Low latency,3,received,44,5.236042
+5.3 Low latency,3,received,45,7.36325
+5.3 Low latency,3,received,46,6.901791
+5.3 Low latency,3,received,47,6.315625
+5.3 Low latency,3,received,48,6.957333
+5.3 Low latency,3,far-end,1,99.866916
+5.3 Low latency,3,far-end,2,113.102
+5.3 Low latency,3,far-end,3,111.349708
+5.3 Low latency,3,far-end,4,102.535583
+5.3 Low latency,3,far-end,5,104.1905
+5.3 Low latency,3,far-end,6,114.9
+5.3 Low latency,3,far-end,7,104.689125
+5.3 Low latency,3,far-end,8,107.185458
+5.3 Low latency,3,far-end,9,120.175583
+5.3 Low latency,3,far-end,10,116.576875
+5.3 Low latency,3,far-end,11,105.986375
+5.3 Low latency,3,far-end,12,119.52775
+5.3 Low latency,3,far-end,13,118.498375
+5.3 Low latency,3,far-end,14,108.920834
+5.3 Low latency,3,far-end,15,110.477583
+5.3 Low latency,3,far-end,16,112.26275
+5.3 Low latency,3,far-end,17,114.217584
+5.3 Low latency,3,far-end,18,111.34875
+5.3 Low latency,3,far-end,19,115.41425
+5.3 Low latency,3,far-end,20,116.604792
+5.3 Low latency,3,far-end,21,107.483
+5.3 Low latency,3,far-end,22,112.834125
+5.3 Low latency,3,far-end,23,115.127708
+5.3 Low latency,3,far-end,24,103.094542
+5.3 Low latency,3,far-end,25,119.768417
+5.3 Low latency,3,far-end,26,104.915084
+5.3 Low latency,3,far-end,27,109.691916
+5.3 Low latency,3,far-end,28,117.177875
+5.3 Low latency,3,far-end,29,117.8365
+5.3 Low latency,3,far-end,30,112.746792
+5.3 Low latency,3,far-end,31,118.774916
+5.3 Low latency,3,far-end,32,122.554542
+5.3 Low latency,3,far-end,33,109.54975
+5.3 Low latency,3,far-end,34,110.883
+5.3 Low latency,3,far-end,35,111.620042
+5.3 Low latency,3,far-end,36,104.125083
+5.3 Low latency,3,far-end,37,106.303958
+5.3 Low latency,3,far-end,38,112.479083
+5.3 Low latency,3,far-end,39,112.496291
+5.3 Low latency,3,far-end,40,104.496125
+5.3 Low latency,3,far-end,41,117.883584
+5.3 Low latency,3,far-end,42,114.114708
+5.3 Low latency,3,far-end,43,109.594
+5.3 Low latency,3,far-end,44,106.435667
+5.3 Low latency,3,far-end,45,116.804
+5.3 Low latency,3,far-end,46,107.536375
+5.3 Low latency,3,far-end,47,112.911875
+5.3 Low latency,3,far-end,48,121.4565
+5.3 Low latency,3,key-to-hud,1,2.035625
+5.3 Low latency,3,key-to-hud,2,2.963292
+5.3 Low latency,3,key-to-hud,3,2.048167
+5.3 Low latency,3,key-to-hud,4,2.123208
+5.3 Low latency,3,key-to-hud,5,1.9785
+5.3 Low latency,3,key-to-hud,6,2.158042

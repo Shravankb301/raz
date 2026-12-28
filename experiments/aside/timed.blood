@@ -1,0 +1,105 @@
+namespace aside
+
+// Source time and delivery time are independent. One ordered control
+// record per input block, including ticks with no key transition.
+// A stalled producer must stop sending ticks. A timestamp alone cannot
+// tell us whether earlier controls are still missing.
+priv const SLOTS: u64 = 33
+priv const FLIGHT: u64 = (DELAY.to_u64()+1)*BYTES
+
+priv struct Timeline {
+    stream: Stream
+    raw: Vec<u8> = []
+    approved: Vec<u8> = []
+    frame: Vec<u8> = []
+    batch: Vec<u8> = []
+    next: u64 = 0
+    stopped: bool = false
+}
+
+priv fn start_timeline() -> Timeline {
+    let t = Timeline { stream: open_stream() }
+    for _ in 0..(SLOTS*BYTES) { t.raw.push(0) }
+    for _ in 0..FLIGHT { t.approved.push(0) }
+    for _ in 0..BYTES { t.frame.push(0) }
+    for _ in 0..(PENDING+BYTES) { t.batch.push(0) }
+    t
+}
+
+// Sequence corruption or control loss terminates the session. The
+// old controller cannot reopen it by sending the next reset event.
+priv fn abort_timeline(mut t: Timeline) {
+    t.stopped = true
+    for j in 0..t.raw.len() { t.raw[j] = 0 }
+    for j in 0..t.approved.len() { t.approved[j] = 0 }
+    for j in 0..t.stream.queue.len() { t.stream.queue[j] = 0 }
+    t.stream.gate = Gate {}
+}
+
+priv fn accept(mut t: Timeline, now: u64, id: u64, event: Event, mut local: Vec<u8>) {
+    if t.stopped { return }
+    if id != t.next || id > now || event is .Fault || (id == 0) != (event is .Reset) {
+        abort_timeline(mut t)
+        return
+    }
+    let pos = (id%SLOTS)*BYTES
+    let used = process(mut t.stream, event, t.raw[pos..(pos+BYTES)], mut t.frame, mut t.batch, true)
+    if t.stream.gate.mode is .Locked {
+        abort_timeline(mut t)
+        return
+    }
+    // Keep the original four-block grace for speech before the press.
+    // Never drain buffered public audio after a new key-down.
+    if event is .Down {
+        for j in 0..FLIGHT { t.approved[j] = 0 }
+    }
+    // Late decisions may recover local speech. They can never issue
+    // a room grant for a missed deadline or overwrite a newer grant.
+    let timely = now-id <= DELAY.to_u64()
+    let slot = (id*BYTES)%FLIGHT
+    for j in 0..BYTES {
+        if timely { t.approved[slot+j] = t.frame[j] }
+        t.raw[pos+j] = 0
+        t.frame[j] = 0
+    }
+    // Test sink only: align each delivered batch to its source timestamp.
+    let end = if event is .Up { id*BYTES } else { (id+1)*BYTES }
+    for j in 0..used {
+        local[end-used+j] = t.batch[j]
+        t.batch[j] = 0
+    }
+    t.next += 1
+}
+
+// One 320-byte PCM frame, a packet count, then (uint32 LE id, event)
+// pairs that arrived before THIS frame's output deadline. No lookahead.
+priv fn render_timed(data: [u8], mut room: Vec<u8>, mut local: Vec<u8>) -> bool {
+    let t = start_timeline()
+    let now: u64 = 0
+    let p: u64 = 0
+    while p < data.len() {
+        if data.len()-p < RECORD { return false }
+        let count = data[p+BYTES].to_u64()
+        if count > SLOTS || data.len()-p-RECORD < count*5 { return false }
+        if !t.stopped && now-t.next >= SLOTS { abort_timeline(mut t) }
+        let pos = (now%SLOTS)*BYTES
+        for j in 0..BYTES {
+            local.push(0)
+            if !t.stopped { t.raw[pos+j] = data[p+j] }
+        }
+        p += RECORD
+        for _ in 0..count {
+            let id = data[p].to_u64()+256*data[p+1].to_u64()+
+                65536*data[p+2].to_u64()+16777216*data[p+3].to_u64()
+            accept(mut t, now, id, decode(data[p+4]), mut local)
+            p += 5
+        }
+        let slot = ((now+1)*BYTES)%FLIGHT
+        for j in 0..BYTES {
+            room.push(t.approved[slot+j])
+            t.approved[slot+j] = 0
+        }
+        now += 1
+    }
+    true
+}

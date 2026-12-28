@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+mkdir -p .build dist
+# Never package leftover files or scripts from a previous build.
+root=$(mktemp -d "$PWD/.build/direct-driver.XXXXXX")
+trap 'rm -rf "$root"' EXIT
+dir="$root/payload/RAZDirect.driver"
+mkdir -p "$dir/Contents/MacOS" "$root/scripts"
+xcrun clang -Iapp/mac -Wall -Werror -O2 Driver/test.c -framework CoreFoundation -o "$root/test"
+"$root/test"
+cp Driver/Info.plist "$dir/Contents/Info.plist"
+xcrun clang -Iapp/mac -Wall -Werror -O2 -arch arm64 -mmacosx-version-min=15.0 -bundle Driver/RAZDirect.c -framework CoreFoundation -o "$dir/Contents/MacOS/RAZDirect"
+codesign --force -s - "$dir"
+codesign --verify --strict "$dir"
+cp Driver/postinstall "$root/scripts/postinstall"
+version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Driver/Info.plist)
+pkgbuild --root "$root/payload" --ownership recommended --install-location /Library/Audio/Plug-Ins/HAL --scripts "$root/scripts" --identifier com.shravankb301.raz.direct.pkg --version "$version" "$root/RAZ-Direct-Driver.pkg"
+mv "$root/RAZ-Direct-Driver.pkg" dist/RAZ-Direct-Driver.pkg

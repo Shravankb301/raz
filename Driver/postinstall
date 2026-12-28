@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+test "$3" = / || exit 0
+/usr/bin/killall -TERM coreaudiod || true

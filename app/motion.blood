@@ -42,6 +42,8 @@ pub fn accent(tone: u32) -> u32 {
         1 => 0xff827b
         3 => 0x82d7b3
         4 => 0xffb958
+        5 | 7 => 0x8ebcff
+        6 => 0xff827b
         _ => 0xffbb54
     }
 }
@@ -49,7 +51,9 @@ pub fn accent(tone: u32) -> u32 {
 // Give the user time to read and act. Keep the ordinary status pill brief.
 @export("mk_overlay_hold")
 pub fn overlay_hold(tone: u32, expanded: bool) -> u32 {
-    if tone == 4 { ALERT_HOLD } else { hold_end(expanded) }
+    if tone == 4 || tone == 5 { ALERT_HOLD }
+    else if tone == 6 || tone == 7 { CAPTURE_MS + 1000 }
+    else { hold_end(expanded) }
 }
 
 priv const ALERT_ENTER: u32 = 320
@@ -57,7 +61,7 @@ priv const ALERT_HOLD: u32 = 9000
 
 @export("mk_entry_ms")
 pub fn entry_ms(tone: u32) -> u32 {
-    if tone == 4 { ALERT_ENTER } else { ENTER }
+    if tone == 4 || tone == 5 { ALERT_ENTER } else { ENTER }
 }
 
 @export("mk_end_ms")
@@ -72,4 +76,30 @@ pub fn action_opacity(ms: u32, reduced: bool) -> f64 {
     let t = if ms < ALERT_HOLD { ms.to_f64()/ALERT_ENTER.to_f64() }
         else { (end_ms(4, true).to_f64()-ms.to_f64())/EXIT.to_f64() }
     if reduced { ease(t*2.0) } else { ease((t-0.66)/0.34) }
+}
+
+// The notch receives a scalar level only. No waveform history at idle.
+@export("mk_relay_level")
+pub fn relay_level(db: f64) -> f64 {
+    if !(db > -55.0) { return 0.0 }
+    if db >= -12.0 { return 1.0 }
+    (db + 55.0) / 43.0
+}
+
+// A finished recording already has an open shell. Grow the action shelf
+// beneath it, retaining a partial entry if the recording ended early.
+@export("mk_relay_expand")
+pub fn relay_expand(ms: u32, reduced: bool) -> f64 {
+    if reduced { 1.0 } else { ease(ms.to_f64()/ALERT_ENTER.to_f64()) }
+}
+
+// Only the in-window tutorial and offline GIF use this fixture. No device
+// or audio session is created to play a preview.
+@export("mk_demo_level")
+pub fn demo_level(ms: u32, bar: u32) -> f64 {
+    if bar >= 7 { return 0.0 }
+    let sample = ms / 50 + bar
+    if sample < 7 || sample > 28 { return 0.0 }
+    let envelope = [0.15f64, 0.28, 0.64, 0.94, 0.53, 0.78, 0.41, 0.13, 0.04, 0.12, 0.32]
+    envelope[(sample - 7) % 11]
 }

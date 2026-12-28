@@ -1,0 +1,57 @@
+namespace raz
+
+priv const BYTES: u64 = 320
+priv const PENDING: u64 = HOLD.to_u64()*BYTES
+priv const WINDOW: u64 = DELAY.to_u64()*BYTES
+
+// Allocate before the first event. The mutually exclusive queues share
+// storage. No earlier input or future event is accessible to process().
+priv struct Stream {
+    gate: Gate = Gate {}
+    queue: Vec<u8> = []
+    head: u64 = 0
+}
+
+priv fn open_stream() -> Stream {
+    let stream = Stream {}
+    for _ in 0..PENDING { stream.queue.push(0) }
+    stream
+}
+
+// room receives exactly one block. local[0..returned] contains newly
+// deliverable bytes only (0, 1, 32 or 33 blocks). A sink must consume
+// that prefix synchronously or copy it before reusing the scratch space.
+priv fn process(mut s: Stream, e: Event, block: [u8], mut room: Vec<u8>, mut local: Vec<u8>, direct: bool) -> u64 {
+    let d = step(s.gate, e)
+    let used: u64 = 0
+    if d.output is .Commit {
+        for j in 0..PENDING { local[j] = s.queue[j] }
+        used = PENDING
+    }
+    if d.gate.mode != s.gate.mode {
+        if s.gate.mode is .Room | .FromRoom | .FromMuted {
+            for j in 0..PENDING { s.queue[j] = 0 }
+        }
+        s.head = 0
+    }
+    // Direct mode omits the delay line. Only already-live ticks pass.
+    // A transition block, including the tap that opens the room, is silent.
+    let publish = d.gate.mode is .Room && e is .Tick
+    for j in 0..BYTES {
+        room[j] = if direct {
+            if publish { block[j] } else { 0u8 }
+        } else if d.output is .Room { s.queue[s.head+j] } else { 0u8 }
+    }
+    if !direct && publish {
+        for j in 0..BYTES { s.queue[s.head+j] = block[j] }
+        s.head = (s.head+BYTES)%WINDOW
+    } else if d.gate.mode is .FromRoom | .FromMuted {
+        let offset = (d.gate.count.to_u64()-1)*BYTES
+        for j in 0..BYTES { s.queue[offset+j] = block[j] }
+    } else if d.gate.mode is .Local {
+        for j in 0..BYTES { local[used+j] = block[j] }
+        used += BYTES
+    }
+    s.gate = d.gate
+    used
+}

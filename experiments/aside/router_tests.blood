@@ -1,0 +1,72 @@
+namespace aside
+
+// Independent event-history monitor. Consent to speak to the room begins
+// only on a short tap from muted. Faults require reset and a fresh tap.
+@derive(Copy, Eq, Hash)
+priv struct Trace {
+    gate: Gate = Gate {}
+    enabled: bool = false
+    consent: bool = false
+    age: u32 = 0
+    clean: u32 = 0
+    broken: bool = false
+}
+@derive(Copy)
+priv struct Probe { inject: bool }
+
+impl verify.Model<Trace, Event> for Probe {
+    fn init(_m: Self, mut out: Vec<Trace>) { out.push(Trace {}) }
+    fn actions(_m: Self, _s: Trace, mut out: Vec<Event>) {
+        for e in [Event.Tick, Event.Down, Event.Up, Event.Fault, Event.Reset] { out.push(e) }
+    }
+    fn step(m: Self, s: Trace, e: Event) -> Option<Trace> {
+        let decision = step(s.gate, e)
+        let n = s
+        let expected = Output.Drop
+        if e is .Reset {
+            n = Trace { enabled: true }
+        } else if e is .Fault || !s.enabled || (e is .Up && s.age == 0) ||
+                (e is .Down && s.age != 0) || (e is .Tick && s.age == LIMIT) {
+            n = Trace {}
+        } else if e is .Down {
+            n.age = 1
+            n.clean = 0
+        } else if e is .Up {
+            if s.age == HOLD { expected = .Commit }
+            n.consent = s.age < HOLD && !s.consent
+            n.age = 0
+        } else if s.age > 0 {
+            if s.age == HOLD { expected = .Commit }
+            if s.age > HOLD { expected = .Local }
+            n.age += 1
+        } else if s.consent {
+            if s.clean == DELAY { expected = .Room } else { n.clean += 1 }
+        }
+        // Negative control: a router that drains the queue on key-down.
+        let observed = if m.inject && e is .Down && s.clean == DELAY { Output.Room } else { decision.output }
+        n.broken = expected != observed ||
+            (observed is .Commit && (decision.gate.mode is .Local) != (e is .Tick)) ||
+            (!n.enabled && !(decision.gate.mode is .Locked))
+        n.gate = decision.gate
+        .Some(n)
+    }
+    fn check(_m: Self, s: Trace, mut errors: Vec<verify.FailureId>) {
+        if s.broken { errors.push(verify.FailureId.invariant("route", .Custom("destination mismatch"))) }
+    }
+}
+
+test "exhaust the routing model including short taps, faults, duplicate events and timeout" {
+    let spec = verify.spec<Probe, Trace, Event>(Probe { inject: false })
+    let report = spec.try_explore(.{ name: "destinations" })
+    assert report.verdict is verify.Proof.Proved { .. }
+    assert report.space.is_exhausted()
+    let nodes = report.space.states_len()
+    let edges = report.space.generated_edges()
+    assert nodes == 6007 && edges == 30035
+}
+
+test "monitor catches simulated room output on the first private block" {
+    let spec = verify.spec<Probe, Trace, Event>(Probe { inject: true })
+    let report = spec.try_explore(.{ name: "bad-router" })
+    assert report.verdict is verify.Proof.Violated { .. }
+}

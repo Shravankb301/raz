@@ -126,3 +126,13 @@ test "standalone dictation and missing observations cannot cause alerts" {
     list[0].selected = false
     assert !ready(list)
 }
+
+test "deferred warnings expire when the original alert ends" {
+    let watch = Aftercall { enabled: true, phase: .Alert, signal: VOICE_ACTIVE, deferred: true }
+    assert advance(watch, VOICE_ACTIVE, false).deferred
+    for signal in [0u32, BOTH, CALL, UNAVAILABLE] {
+        assert !advance(watch, signal, false).deferred
+    }
+    watch.phase = .Dismissed
+    assert !advance(watch, VOICE_ACTIVE, false).deferred
+}

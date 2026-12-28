@@ -66,21 +66,59 @@ priv fn overlay_note(app: App) -> str {
 }
 
 priv fn general(app: App) needs { Mac } {
+    if app.vm != 0 {
+        Mac.hero(virtual_icon(app.vm), virtual_title(app.vm), "RAZ Virtual Microphone", virtual_tone(app.vm), "Relay", 18)
+        virtual_controls(app)
+        return
+    }
     let button = if app.risk { "Review inputs" } else if app.guard { "Check again" } else { audio_action(app.input.state) }
     Mac.hero(emblem(app), headline(app), subtitle(app), tone(app), button,
         if app.risk { 13 } else if !app.guard && can_toggle(app.input) { 3 } else { 7 })
+    Mac.group("Microphone key")
+    key_card(app)
+    if registered(app.key) && app.relay.guided && app.relay.access != 1 {
+        speech_access(app, !app.key.held && !app.risk)
+    }
+    Mac.row("slider.horizontal.3", "Key and gestures",
+        if app.key.phase is .Off { "Use F5 for mute only, or change the mapping." }
+        else if app.key.borrow { "Temporary unmute is on. Other apps can hear you." }
+        else { "Change tap and hold, or check key signals." }, "Options…", 11, BUTTON, true)
+
+    if app.key.phase is .Off && !app.read_only && !app.risk && !app.guard {
+        Mac.caption(if app.key.standard { "Setup reserves standard F5 and requests Microphone and Speech Recognition." }
+            else { "Setup replaces Dictation until you quit and requests Microphone and Speech Recognition." })
+    }
     Mac.group("Protection")
     Mac.row("shield.lefthalf.filled", "Mute Guard", "Mute supported inputs, including new devices", "", 25, toggle_style(app.guard), true)
-    let hint = if app.read_only { "Key handling is disabled for this session" } else if app.key.phase is .Off && app.key.error.is_empty() {
-        "Set up the Dictation key on your keyboard"
-    } else if app.guard && app.key.phase is .Active { "Press to retry muting all inputs." } else { key_status(app.key) }
-    Mac.row("keyboard", "Microphone key", hint, "F5", 11, CAPS, true)
+}
 
-    Mac.group("Appearance")
-    let mode = if app.notch { "On" } else { "Off" }
-    Mac.row("macbook", "Notch animation", mode, "Preview", 28, BUTTON, true)
-    Mac.row("textformat", "Show status text", "Next to the menu bar icon", "", 20, toggle_style(app.text), true)
-    Mac.row("cursorarrow.click", "Click to toggle", "Right-click for the menu", "", 21, toggle_style(app.direct), !app.guard)
+priv fn key_card(app: App) needs { Mac } {
+    let k = app.key
+    let running = relay_busy(app.relay)
+    let setup = !registered(k) && !busy(k) && !app.read_only && !app.guard && !app.risk && !app.suspended
+    let action: u32 = if app.risk { 13 } else if running { 93 }
+        else if registered(k) { 23 } else if setup { 97 } else { 0 }
+    let button = match action {
+        13 => "Inputs"
+        93 => "Cancel"
+        23 => "Turn off F5"
+        97 => "Set up F5…"
+        _ => ""
+    }
+    Mac.key_card(relay_stage(app), f5_hint(app), button, action, k.held)
+}
+
+priv fn speech_access(app: App, available: bool) needs { Mac } {
+    let r = app.relay
+    let access = match r.access {
+        2 => "Check Microphone and Speech Recognition in Privacy & Security."
+        3 => "Offline recognition unavailable for this Mac or language."
+        4 => "Waiting for permission…"
+        _ => "Requires Microphone and Speech Recognition."
+    }
+    Mac.row("lock", "Local transcription", access,
+        if r.access == 4 { "" } else if r.access == 0 { "Allow…" } else { "Check" },
+        80, BUTTON, available && r.access != 4)
 }
 
 priv fn device_icon(kind: u32) -> str {
@@ -97,7 +135,7 @@ priv fn devices(app: App) needs { Mac } {
     if app.risk {
         Mac.row("exclamationmark.triangle", "Re-mute unverified", "Verify the original mic manually before dismissing.", "Dismiss", 32, BUTTON, true)
     }
-    Mac.row("shield.lefthalf.filled", "Mute Guard", "Turning off Guard keeps current mute states", "", 25, toggle_style(app.guard), true)
+    Mac.row("shield.lefthalf.filled", "Mute Guard", if app.vm != 0 { "Stop Virtual Mic in Relay first." } else { "Turning off Guard keeps current mute states" }, "", 25, toggle_style(app.guard), app.vm == 0)
     Mac.row(if covered(app) { "checkmark.circle" } else { "waveform" }, "Input status", guard_detail(app), "Check again", 7, BUTTON, true)
     Mac.group("Connected inputs")
     if app.mics.is_empty() {
@@ -131,44 +169,99 @@ priv fn timeline(app: App) needs { Mac } {
     }
 }
 
+priv fn f5_hint(app: App) -> str {
+    let r = app.relay
+    let k = app.key
+    if app.read_only { return "Key handling is disabled in this session." }
+    if app.risk { return "Re-mute unverified. Check the original microphone." }
+    if app.guard { return "Turn off Mute Guard to use both gestures." }
+    if !k.error.is_empty() { return k.error.clone() }
+    if app.loan.id != 0 { return "Your microphone is open. Release F5 to re-mute." }
+    match r.phase {
+        .Listening => return "Speak now. Release F5 when finished."
+        .Pending => return if r.taps { "Release to toggle. Keep holding to transcribe." }
+            else { "Keep holding until Listening appears." }
+        .Starting => return "Wait for Listening before speaking."
+        .Finishing => return "Audio capture ended. Finishing on this Mac."
+        .Idle => {}
+    }
+    if busy(k) { return key_status(k) }
+    if k.phase is .Off { return "Tap to mute or unmute. Hold to transcribe." }
+    if k.phase is .Active { return key_status(k) }
+    if k.phase is .Relay {
+        if !r.taps {
+            if r.access != 1 { return "Check speech access in F5 options." }
+            if app.input.state is .Muted && !k.borrow { return "Unmute the microphone to transcribe." }
+            return "Hold to transcribe. Short taps are ignored."
+        }
+        if r.access != 1 { return "Tap still toggles. Check speech access before holding." }
+        if app.input.state is .Muted && !k.borrow { return "Tap to unmute. A hold leaves this mic muted." }
+        return "Tap to mute or unmute. Hold to transcribe."
+    }
+    if !k.calibrated {
+        if !r.guided && k.phase is .Detected && !k.held { return "Enable taps in F5 options. For holds, test F5 for two seconds." }
+        if k.held { return "Release after two seconds. This hold is a test only." }
+        return "Hold F5 for two seconds and release. This test is silent."
+    }
+    if r.guided { return "Hold verified. Check speech access below." }
+    "Hold verified. Choose your gestures in F5 options."
+}
+
 priv fn keyboard(app: App) needs { Mac } {
-    let key = app.key
-    let mode = if key.standard { MODE + 1 } else { MODE }
+    let k = app.key
+    let r = app.relay
+    let hold = k.phase is .Relay
+    let active = k.phase is .Active
+    let on = registered(k)
+    let ready = k.phase is .Detected | .Active | .Relay
+    let running = relay_busy(r)
+    let available = !running && !app.risk && !app.suspended && !k.held
     Mac.group("")
-    Mac.row("keyboard", "Key mode", "", "", 22, mode, key.phase is .Off)
-    let detail = if key.standard {
-        "Reserves plain F5 across apps for this session."
+    key_card(app)
+    if on {
+        Mac.group("Actions")
+        if !active || !k.borrow {
+            Mac.row("mic", "Tap to mute or unmute",
+                if hold && !r.taps { "Short taps are ignored." }
+                else if hold { "Release before 320 ms to toggle." }
+                else if !ready { "Available after the first test press." }
+                else if app.guard { "Mute Guard only allows muting." }
+                else { "Mute control works without speech access." },
+                "", if hold { 137 } else { 24 }, toggle_style(active || (hold && r.taps)), ready && available)
+        }
+        Mac.row("waveform", "Hold to transcribe", if !hold && k.borrow { "Turn off Borrowed Voice first." }
+            else if !k.calibrated { "Test a two-second hold with mute control off." }
+            else if r.access != 1 { "Allow local transcription below." }
+            else { "Wait for Listening. Release to finish." },
+            "", 82, toggle_style(hold), available && (hold || can_arm(app)))
+        if hold {
+            Mac.row("mic.badge.plus", "Allow temporary unmute", "Other apps can hear you until release or the 10s limit.",
+                "", 83, toggle_style(k.borrow), available)
+        } else if active || k.calibrated {
+            Mac.row("hand.raised", "Borrowed Voice", if k.calibrated {
+                "Hold to speak from mute for up to 10s. Replaces taps." }
+                else { "Turn off mute control and test a two-second hold." },
+                "", 33, toggle_style(k.borrow), !app.guard && available && k.calibrated && active)
+        }
+        if r.access != 1 { speech_access(app, available) }
+    }
+    Mac.group("Keyboard")
+    Mac.row("keyboard", "Physical key", if k.standard { "Reserve standard F5 for this session." }
+        else { "Map the dictation key to F13 until you quit." }, "", 22,
+        if k.standard { MODE + 1 } else { MODE }, k.phase is .Off)
+    if !on {
+        Mac.row("mic", "Mute only", "Test F5 without requesting speech access.", "Set up mute", 23, BUTTON,
+            !busy(k) && !app.risk && !app.read_only)
+        Mac.group("Getting started")
+        Mac.row("hand.tap", "First hold", "Setup requests speech access. Hold F5 for two seconds to test the key silently.", "", 0, BUTTON, false)
+        Mac.row("waveform", "After transcription", "Edit, save or copy from the notch.", "Relay", 18, BUTTON, true)
     } else {
-        "Remaps Dictation to F13 across apps until disabled or quit."
+        Mac.row("scope", "Key signals · ${k.signals}", "Accepted presses · ${k.requests}", "F5", 0, CAPS, false)
     }
-    Mac.row("key", "Enable key for this session", detail, "", 23,
-        toggle_style(registered(key) || key.phase is .Installing), !busy(key))
-
-    Mac.group("Key test")
-    let active = key.phase is .Active
-    let detected = key.phase is .Detected | .Active
-    let title = if detected { "Key detected" } else { "Test the microphone key" }
-    Mac.row(if detected { "checkmark.circle" } else { "hand.tap" }, title, if active && app.guard { "Mute Guard is on. The key retries muting." } else { key_status(key) },
-        "F5", 0, CAPS, false)
-    let hint = if active && app.guard { "Guard only allows muting" } else if active { "Wait a second between presses" } else { "Available after the first test press" }
-    Mac.row("mic", "Allow mute control", hint, "", 24, toggle_style(active), detected && !app.risk && (!key.held || active))
-    let hold = if app.guard { "Unavailable while Mute Guard is on" }
-        else if !key.calibrated { "With mute control off, hold F5 for 1–5 seconds and release. Then enable control." }
-        else if !active { "Hold detected. Enable mute control to use." }
-        else { "From mute, hold F5 to speak for up to 10 seconds. Release to re-mute. Check the result." }
-    Mac.row("waveform", "Borrowed Voice", hold, "", 33, toggle_style(key.borrow),
-        !app.guard && !app.risk && key.calibrated && active && !key.held)
-    if registered(key) {
-        let counts = "Key signals · ${key.signals}     Accepted presses · ${key.requests}"
-        Mac.row(symbol(app.input.state), describe(app.input.state), counts, "", 0, BUTTON, false)
-    }
-
-    Mac.group("Setup")
-    if key.standard {
-        Mac.row("globe", "Use standard function keys", "Choose Keyboard Shortcuts → Function Keys, or hold Fn while pressing F5.", "Keyboard", 31, BUTTON, true)
-    } else {
-        Mac.row("info.circle", "If Dictation still starts", "Disable this mode, then try Standard F5. A real F13 key also triggers this mode.", "Keyboard", 31, BUTTON, true)
-    }
+    Mac.row("info.circle", if k.standard { "Standard F5" } else { "If Dictation still starts" },
+        if k.standard { "Use standard function keys or hold Fn while pressing F5." }
+        else { "Turn off F5 and try Standard F5. A physical F13 can also trigger this mode." },
+        "Keyboard", 31, BUTTON, true)
 }
 
 priv fn help() needs { Mac } {
@@ -178,8 +271,8 @@ priv fn help() needs { Mac } {
 
     Mac.row("shield", "Mute Guard", "Audio may pass while Guard reacts to a change or if a device can’t mute. Check Inputs for warnings.", "Inputs", 13, BUTTON, true)
     Mac.group("Privacy")
-    Mac.row("lock", "No recording", "RAZ uses Core Audio controls without opening a stream.", "", 0, BUTTON, false)
-    Mac.row("keyboard", "One global key", "If macOS blocks the remap, use Standard F5. No typing monitor or Accessibility access is needed.", "Key setup", 11, BUTTON, true)
+    Mac.row("lock", "On-device speech", "Virtual Mic and Direct read the mic until stopped, even when muted.", "Relay", 18, BUTTON, true)
+    Mac.row("keyboard", "One global key", "If macOS blocks the remap, use Standard F5. No typing monitor or Accessibility access is needed.", "F5 options", 11, BUTTON, true)
 
     Mac.group("Restoring Dictation")
     Mac.row("arrow.counterclockwise", "Disable the key or quit normally", "A crash or keyboard change can leave F13 mapped. Restart to clear temporary mappings.", "", 0, BUTTON, false)
@@ -190,39 +283,57 @@ priv fn draw(app: App) needs { Mac } {
     let detail = if app.notice.is_empty() { guidance(state) } else { app.notice.clone() }
     let action = if !app.risk && !app.guard && can_toggle(app.input) { audio_action(state) } else { "" }
     let status = if app.risk { "Check inputs" } else if app.guard { "Guard · ${guard_title(app)}" } else { describe(state) }
-    let info = if app.risk { "Re-mute unverified. Check the original mic." } else if app.guard { guard_detail(app) } else { detail.clone() }
-    Mac.status(mic_name(app.input.id), emblem(app), status, info, action, app.text, app.direct && !app.guard, app.risk)
+    let info = if app.risk { "Re-mute unverified. Check the original mic." } else if app.loan.id != 0 { "Microphone open · Release F5 to re-mute" }
+        else if app.guard { guard_detail(app) } else { detail.clone() }
+    let capturing = app.relay.phase is .Starting | .Listening
+    if app.vm != 0 {
+        // The eye follows the room gate even while recording a local note.
+        Mac.status(mic_name(app.input.id), app.vm != 2, app.vm > 4, app.vm == 4, virtual_title(app.vm),
+            "Call input · RAZ Virtual Microphone", "", app.text, false, false, "F5 · Virtual Mic")
+    } else {
+        Mac.status(mic_name(app.input.id), state is .Muted, tone(app) == 2, capturing,
+            if capturing { "Relay · $status" } else { status.clone() }, info, action, app.text,
+            app.direct && !app.guard, app.risk, relay_stage(app))
+    }
     Mac.alert_menu(if app.after.phase is .Alert { alert_overlay(app.programs, false).title } else { "" })
     if !Mac.visible() { return }
     let title = match app.page {
-        11 => "Key setup"
+        11 => "F5 options"
         12 => "Help & privacy"
         13 => "Inputs"
         14 => "History"
+        18 => "Relay"
         16 => "Aftercall"
         15 => "Notch Studio"
-        _ => "Overview"
+        _ => "Microphone"
     }
+    let warning = if app.risk { "Re-mute failed. Check the original microphone." }
+        else if app.loan.id != 0 { "Microphone open. Release F5 to re-mute." }
+        else if app.guard && !covered(app) { "Mute Guard is on. Audio may still pass." }
+        else { "" }
     let badge = if app.page == 10 {
         if !app.complete { "Check inputs" }
         else if app.mics.len() == 1 { "1 input" }
         else { "${app.mics.len()} inputs" }
-    } else if app.guard || app.risk { status.clone() }
+    } else if app.guard && covered(app) && !app.risk { "Mute Guard is on · Inputs muted" }
+    else if app.guard || app.risk { status.clone() }
     else { "Default · ${describe(state)}" }
-    Mac.begin(title, badge, tone(app), app.page == 10)
-    Mac.tab("square.grid.2x2", "Overview", 10, app.page == 10)
+    Mac.begin(title, if app.vm != 0 { virtual_title(app.vm) } else { badge.clone() },
+        if app.vm != 0 { virtual_tone(app.vm) } else { tone(app) }, app.page == 10, warning, app.page == 11)
+    Mac.tab("mic", "Microphone", 10, app.page == 10 || app.page == 11)
+    Mac.tab("waveform.circle", "Relay", 18, app.page == 18)
     Mac.tab("phone.down", "Aftercall", 16, app.page == 16)
     Mac.tab("waveform", "Inputs", 13, app.page == 13)
     Mac.tab("clock.arrow.circlepath", "History", 14, app.page == 14)
     Mac.tab("macbook", "Notch Studio", 15, app.page == 15)
-    Mac.tab("keyboard", "Key setup", 11, app.page == 11)
     Mac.tab("questionmark.circle", "Help & privacy", 12, app.page == 12)
     match app.page {
         13 => devices(app)
         14 => timeline(app)
+        18 => relay_page(app)
         16 => aftercall_page(app)
         15 => studio(app)
-        11 => keyboard(app)
+        11 => { if app.vm != 0 { virtual_controls(app) } else { keyboard(app) } }
         12 => help()
         _ => general(app)
     }

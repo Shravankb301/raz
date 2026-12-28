@@ -5,19 +5,21 @@
 int main(void) {
     @autoreleasepool {
         BOOL after = [NSProcessInfo.processInfo.arguments containsObject:@"--aftercall"];
-        NSURL *file = [NSURL fileURLWithPath:after ? @"aftercall.gif" : @"wings.gif"];
-        CGImageDestinationRef out = CGImageDestinationCreateWithURL((__bridge CFURLRef)file, CFSTR("com.compuserve.gif"),after ? 14 : 48,NULL);
+        BOOL relay = [NSProcessInfo.processInfo.arguments containsObject:@"--relay"];
+        NSURL *file = [NSURL fileURLWithPath:relay ? @"relay.gif" : after ? @"aftercall.gif" : @"wings.gif"];
+        BOOL buttons = relay || after;
+        CGImageDestinationRef out = CGImageDestinationCreateWithURL((__bridge CFURLRef)file, CFSTR("com.compuserve.gif"),relay ? 52 : buttons ? 14 : 48,NULL);
         if (!out) return 1;
         CGImageDestinationSetProperties(out, (__bridge CFDictionaryRef)@{
             (id)kCGImagePropertyGIFDictionary:@{(id)kCGImagePropertyGIFLoopCount:@0}
         });
-        for (int tone=after ? 4 : 0; tone<(after ? 5 : 4); tone++) {
-            int enter = after ? 320 : 240;
-            int end = after ? 9000 : tone==2 ? 2600 : 1200;
-            for (int ms=0; ms<=end+200; ms+=40) @autoreleasepool {
+        for (int tone=relay ? 5 : after ? 4 : 0; tone<(relay ? 6 : after ? 5 : 4); tone++) {
+            int enter = buttons ? 320 : 240;
+            int end = buttons ? 9000 : tone==2 ? 2600 : 1200;
+            for (int ms=relay ? -1520 : 0; ms<=end+200; ms+=40) @autoreleasepool {
                 // Match the native still interval without storing duplicate frames.
                 if (ms > enter && ms <= end) continue;
-                NSString *path = [NSString stringWithFormat:@"wings-%d-%04d.png",tone,ms];
+                NSString *path = [NSString stringWithFormat:@"wings-%d-%04d.png",ms<0 ? 6 : tone,ms<0 ? ms+1520 : ms];
                 NSImage *image = [[NSImage alloc] initWithContentsOfFile:path];
                 if (!image) abort();
                 NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
@@ -38,7 +40,7 @@ int main(void) {
                 [image drawInRect:area];
                 NSGraphicsContext.currentContext = nil;
                 CGImageDestinationAddImage(out,rep.CGImage,(__bridge CFDictionaryRef)@{
-                    (id)kCGImagePropertyGIFDictionary:@{(id)kCGImagePropertyGIFDelayTime:ms==enter ? @(after ? 2.4 : (end-200)/1000.) : ms==end+200 ? @.36 : @.04}
+                    (id)kCGImagePropertyGIFDictionary:@{(id)kCGImagePropertyGIFDelayTime:ms==enter ? @(buttons ? 2.4 : (end-200)/1000.) : ms==end+200 ? @.36 : @.04}
                 });
             }
         }

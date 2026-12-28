@@ -1,0 +1,198 @@
+namespace raz
+
+priv fn ready_relay() -> App {
+    App { input: Input { id: 77, epoch: 8, state: .Unmuted },
+        key: Key { phase: .Detected, calibrated: true }, relay: Relay { access: 1 } }
+}
+
+test "Relay requires explicit access, hold calibration and exclusive key ownership" {
+    let app = ready_relay()
+    assert can_arm(app)
+    for access in [0u32,2,3,4] {
+        app.relay.access = access
+        assert !can_arm(app)
+    }
+    app.relay.access = 1
+    app.key.calibrated = false
+    assert !can_arm(app)
+    app.key.calibrated = true
+    app.key.phase = .Active
+    app.key.borrow = true
+    assert !can_arm(app)
+    app.key.borrow = false
+    app.key.held = true
+    assert !can_arm(app)
+    assert safe_action(18)
+    for id in 80..96 { assert !safe_action(id.to_u32()) }
+}
+
+test "Relay preserves the measured hold and rejects repeat edges" {
+    let key = Key { phase: .Relay, calibrated: true }
+    assert registered(key)
+    assert press_at(mut key, true, 0)
+    assert !press_at(mut key, true, 1234567890)
+    assert !press_at(mut key, false, 1234567891)
+    assert !press_at(mut key, true, 1250000000)
+    assert key.calibrated && key.requests == 1
+    pause_control(mut key)
+    assert key.phase is .Testing && !key.calibrated && !key.held
+}
+
+test "Relay starts only from an unchanged monitored device after an accepted press" {
+    let app = ready_relay()
+    app.key.phase = .Relay
+    app.key.held = true
+    app.relay.source = app.input
+    let fresh = app.input
+    assert !can_capture(app, fresh)
+    app.relay.phase = .Pending
+    assert can_capture(app, fresh)
+    assert !can_capture(app, Input { id: 77, epoch: 9, state: .Unmuted })
+    for state in [State.Muted, State.Unsupported, State.Missing, State.Unknown] {
+        app.input.state = state
+        app.relay.source = app.input
+        assert !can_capture(app, app.input)
+    }
+    app.input.state = .Muted
+    app.relay.source = app.input
+    app.key.borrow = true
+    assert can_capture(app, app.input) && loan_allowed(app, app.input)
+    app.key.held = false
+    assert !can_capture(app, app.input)
+}
+
+test "guard, read-only, suspension and a restore warning block Relay" {
+    let app = ready_relay()
+    app.key.phase = .Relay
+    app.key.held = true
+    app.relay.phase = .Pending
+    app.relay.source = app.input
+    app.read_only = true
+    assert !can_capture(app, app.input)
+    app.read_only = false
+    app.guard = true
+    assert !can_capture(app, app.input)
+    app.guard = false
+    app.risk = true
+    assert !can_capture(app, app.input)
+    app.risk = false
+    app.suspended = true
+    assert !can_capture(app, app.input)
+}
+
+test "the live level is bounded and the capture HUD outlasts its deadline" {
+    assert relay_level(-100.0) == 0.0
+    assert relay_level(-22.0) > 0.0 && relay_level(-22.0) < 1.0
+    assert relay_level(0.0) == 1.0
+    assert overlay_hold(6, true) > CAPTURE_MS
+    assert overlay_hold(5, true) == ALERT_HOLD
+    assert entry_ms(5) == ALERT_ENTER
+}
+
+test "only guided setup arms on release, with access and a measured hold" {
+    let app = ready_relay()
+    assert !finish_setup(mut app)
+    assert !safe_action(97)
+    app.relay.guided = true
+    app.key.phase = .Testing
+    assert !press_at(mut app.key, true, 0)
+    assert !finish_setup(mut app)
+    assert !press_at(mut app.key, false, 110000000)
+    assert !finish_setup(mut app)
+    assert !press_at(mut app.key, true, 1000000000)
+    assert !press_at(mut app.key, false, 3000000000)
+    app.relay.access = 2
+    assert !finish_setup(mut app)
+    app.relay.access = 1
+    assert finish_setup(mut app)
+    assert app.key.phase is .Relay && !app.key.borrow && !app.key.held
+    assert !relay_busy(app.relay) && !app.relay.guided
+    assert !press_at(mut app.key, true, 3070000000)
+}
+
+priv fn pending_tap() -> App {
+    let app = ready_relay()
+    app.key.phase = .Relay
+    app.key.started = 900000000
+    app.key.held = true
+    app.relay.source = app.input
+    app.relay.taps = true
+    app.relay.phase = .Pending
+    app
+}
+
+test "tap classification uses physical edges even if the timer is late" {
+    let app = pending_tap()
+    assert !valid_tap(app, 899999999)
+    assert valid_tap(app, 1219999999)
+    assert !valid_tap(app, 1220000000)
+    assert !valid_tap(app, 5220000000)
+    for phase in [Capture.Idle, Capture.Starting, Capture.Listening, Capture.Finishing] {
+        app.relay.phase = phase
+        assert !valid_tap(app, 940000000)
+    }
+}
+
+test "taps never inherit a stale device or mute state" {
+    let app = pending_tap()
+    app.input.epoch += 1
+    assert !valid_tap(app, 920000000)
+    app.input = app.relay.source
+    app.input.state = .Muted
+    assert !valid_tap(app, 920000000)
+    app.relay.source = app.input
+    assert valid_tap(app, 920000000)
+    app.relay.access = 2
+    assert valid_tap(app, 920000000) && !can_capture(app, app.input)
+    app.guard = true
+    assert !valid_tap(app, 920000000)
+}
+
+test "tap requires the opt-in and a safe held key" {
+    let app = pending_tap()
+    app.relay.taps = false
+    assert !valid_tap(app, 920000000)
+    app.relay.taps = true
+    app.risk = true
+    assert !valid_tap(app, 920000000)
+    app.risk = false
+    app.loan = app.input
+    assert !valid_tap(app, 920000000)
+    app.loan = Input {}
+    app.suspended = true
+    assert !valid_tap(app, 920000000)
+    app.suspended = false
+    app.read_only = true
+    assert !valid_tap(app, 920000000) && !safe_action(137)
+    app.read_only = false
+    app.key.held = false
+    assert !valid_tap(app, 920000000)
+}
+
+test "session starts with F5 and temporary unmute off" {
+    let app = App {}
+    assert app.key.phase is .Off && !app.relay.taps && !app.relay.guided
+    assert !app.key.borrow
+    assert relay_stage(app) == "F5 is off"
+}
+
+test "The transcript shelf settles before actions become interactive" {
+    assert relay_expand(0, false) == 0.0
+    assert relay_expand(0, true) == 1.0
+    let last = 0.0
+    for ms in 0..entry_ms(5) {
+        let progress = relay_expand(ms, false)
+        assert progress >= last && progress <= 1.0
+        if action_opacity(ms, false) > 0.0 { assert progress > 0.95 }
+        last = progress
+    }
+    assert relay_expand(entry_ms(5), false) == 1.0
+    assert relay_expand(end_ms(5, true), false) == 1.0
+}
+
+test "The silent Relay demo scrolls sample levels then settles" {
+    assert demo_level(0, 6) == 0.0
+    assert demo_level(250, 5) == demo_level(300, 4)
+    assert demo_level(250, 5) > 0.0
+    assert demo_level(1500, 0) == 0.0
+}

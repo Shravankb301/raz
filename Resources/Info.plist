@@ -8,12 +8,18 @@
     <key>CFBundleExecutable</key><string>RAZ</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleIconFile</key><string>RAZ</string>
-    <key>CFBundleVersion</key><string>4</string>
-    <key>CFBundleShortVersionString</key><string>4.0</string>
+    <key>CFBundleVersion</key><string>16</string>
+    <key>CFBundleShortVersionString</key><string>5.6</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>LSUIElement</key><true/>
     <key>LSMultipleInstancesProhibited</key><true/>
     <key>NSHighResolutionCapable</key><true/>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>RAZ routes its own call audio into the RAZ Virtual Microphone.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Relay listens during holds. Virtual Mic and Direct read the microphone until stopped, even when the room is muted.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Relay transcribes your voice on this Mac. Recognition requires on-device support.</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict>
 </plist>

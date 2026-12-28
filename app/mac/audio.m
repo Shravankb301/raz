@@ -26,21 +26,36 @@ bool previewReject;
 static int32_t secondValue = 1;
 bool previewPair;
 
+// HAL may wait synchronously for its listener while removal waits for
+// that same notification. Never deliver on the thread that removes it.
+// The listener copies only the restart flag and never calls back into HAL.
+static dispatch_queue_t propertyQueue(void) {
+    static dispatch_queue_t queue;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        queue = dispatch_queue_create("local.raz.audio.properties", DISPATCH_QUEUE_SERIAL);
+    });
+    return queue;
+}
+
 static AudioObjectPropertyListenerBlock const changed = ^(UInt32 count, const AudioObjectPropertyAddress *addresses) {
+    bool restart = false;
     for (UInt32 i = 0; i < count; i++) {
         if (addresses[i].mSelector == kAudioHardwarePropertyServiceRestarted) {
-            stopAudio();
+            restart = true;
             break;
         }
     }
-    // Multiple properties often change together. Never enqueue a write.
-    if (!pending) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (restart) stopAudio();
+        // Keep all inventory and coalescing state on the main thread.
+        if (pending) return;
         pending = true;
         dispatch_async(dispatch_get_main_queue(), ^{
             pending = false;
             sendEventToBlood(2, 0);
         });
-    }
+    });
 };
 
 static bool read32(AudioObjectID id, const AudioObjectPropertyAddress *p, UInt32 *v) {
@@ -56,9 +71,9 @@ static NSString *stringProp(UInt32 device, const AudioObjectPropertyAddress *pro
 }
 
 static void detach(UInt32 device) {
-    AudioObjectRemovePropertyListenerBlock(device, &mute, dispatch_get_main_queue(), changed);
-    AudioObjectRemovePropertyListenerBlock(device, &alive, dispatch_get_main_queue(), changed);
-    AudioObjectRemovePropertyListenerBlock(device, &name, dispatch_get_main_queue(), changed);
+    AudioObjectRemovePropertyListenerBlock(device, &mute, propertyQueue(), changed);
+    AudioObjectRemovePropertyListenerBlock(device, &alive, propertyQueue(), changed);
+    AudioObjectRemovePropertyListenerBlock(device, &name, propertyQueue(), changed);
     [watching removeObject:@(device)];
     [identities removeObjectForKey:@(device)];
     [epochs removeObjectForKey:@(device)];
@@ -68,7 +83,7 @@ void stopAudio(void) {
     for (NSNumber *n in watching.allObjects) detach(n.unsignedIntValue);
     if (systemWatch) {
         for (unsigned i = 0; i < 3; i++)
-            AudioObjectRemovePropertyListenerBlock(systemID, &systemProps[i], dispatch_get_main_queue(), changed);
+            AudioObjectRemovePropertyListenerBlock(systemID, &systemProps[i], propertyQueue(), changed);
     }
     systemWatch = false;
     inputs = nil;
@@ -82,7 +97,7 @@ uint32_t mk_device(void) {
         epochs = [NSMutableDictionary dictionary];
         systemWatch = true;
         for (unsigned i = 0; i < 3; i++) {
-            if (AudioObjectAddPropertyListenerBlock(systemID, &systemProps[i], dispatch_get_main_queue(), changed)) {
+            if (AudioObjectAddPropertyListenerBlock(systemID, &systemProps[i], propertyQueue(), changed)) {
                 stopAudio();
                 return UINT32_MAX;
             }
@@ -164,12 +179,12 @@ int32_t mk_read(uint32_t device) {
         return -2;
     }
     if (![watching containsObject:@(device)]) {
-        if (AudioObjectAddPropertyListenerBlock(device, &mute, dispatch_get_main_queue(), changed) ||
-            AudioObjectAddPropertyListenerBlock(device, &alive, dispatch_get_main_queue(), changed)) {
+        if (AudioObjectAddPropertyListenerBlock(device, &mute, propertyQueue(), changed) ||
+            AudioObjectAddPropertyListenerBlock(device, &alive, propertyQueue(), changed)) {
             detach(device);
             return -1;
         }
-        AudioObjectAddPropertyListenerBlock(device, &name, dispatch_get_main_queue(), changed);
+        AudioObjectAddPropertyListenerBlock(device, &name, propertyQueue(), changed);
         [watching addObject:@(device)];
         identities[@(device)] = identity;
         epochs[@(device)] = @(++epoch);
@@ -181,6 +196,13 @@ int32_t mk_read(uint32_t device) {
 // Do not let a recycled AudioObjectID inherit a previous device's action.
 uint64_t mk_epoch(uint32_t device) {
     return preview ? device : epochs[@(device)].unsignedLongLongValue;
+}
+
+NSString *relayInputUID(uint32_t device) {
+    NSString *identity = identities[@(device)];
+    if (readOnly || preview || !identity.length || mk_device() != device ||
+        ![identity isEqual:stringProp(device, &uid)]) return nil;
+    return identity;
 }
 
 static bool setMute(uint32_t device, uint32_t value, bool requireDefault) {

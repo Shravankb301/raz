@@ -1,7 +1,7 @@
 namespace raz
 
 @derive(Copy, Eq, Show)
-priv enum Phase { Off, Installing, Testing, Detected, Active, Removing }
+priv enum Phase { Off, Installing, Testing, Detected, Active, Relay, Removing }
 
 priv struct Key {
     phase: Phase = .Off
@@ -18,16 +18,20 @@ priv struct Key {
 }
 
 priv fn registered(key: Key) -> bool {
-    key.phase is .Testing | .Detected | .Active
+    key.phase is .Testing | .Detected | .Active | .Relay
 }
 
 priv fn busy(key: Key) -> bool {
     key.phase is .Installing | .Removing
 }
 
-// A repeating HID key can produce full down/up pairs. Act immediately
-// on the leading edge and require quiet after the LAST release before
-// accepting a new press. A burst must never queue a delayed unmute.
+priv fn key_time() -> u64 needs { Mac } {
+    let t = Mac.key_time()
+    if t == 0 { std.perf.now_ns() } else { t }
+}
+
+// Repeating HID keys can produce full down/up pairs. Require quiet
+// after the LAST release. A burst must never queue a delayed unmute.
 priv const QUIET_NS: u64 = 650000000
 
 priv fn press_at(mut key: Key, down: bool, now: u64) -> bool {
@@ -46,16 +50,17 @@ priv fn press_at(mut key: Key, down: bool, now: u64) -> bool {
     if key.held { return false }
     key.held = true
     key.signals += 1
-    if !(key.phase is .Active) { key.calibrated = false }
+    if !(key.phase is .Active | .Relay) { key.calibrated = false }
     if key.last_release is .Some(previous) {
         if now < previous || now - previous < QUIET_NS { return false }
     }
     if key.phase is .Testing { key.phase = .Detected }
-    if !(key.phase is .Active) {
+    if !(key.phase is .Active | .Relay) {
         key.started = now
         key.measuring = true
         return false
     }
+    key.started = now
     key.requests += 1
     true
 }
@@ -69,6 +74,7 @@ priv fn key_status(key: Key) -> str {
         .Removing => "Restoring the keyboard mapping…"
         .Testing => "Press the microphone key to test. Audio stays unchanged."
         .Detected => "Press received. Turn on mute control when ready."
+        .Relay => "Tap to mute or unmute. Hold to transcribe."
         .Active => "Press once to mute or unmute the default input."
     }
 }

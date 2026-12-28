@@ -27,23 +27,40 @@ extern service Mac {
     fn recorder(index: u32) -> u32 = "mk_recorder"
     fn wait_after(ms: u32) = "mk_wait_after"
     fn show_app(bundle: [u8]) -> bool = "mk_show_app"
+    fn vm_meeting() = "mk_vm_meeting"
+    fn vm_pair() = "mk_vm_pair"
+    fn vm_start(device: u32, low_latency: bool, link: bool, meeting: bool) -> bool = "mk_vm_start"
+    fn vm_stop(keep: bool) = "mk_vm_stop"
+    fn vm_key(down: bool) = "mk_vm_key"
+    fn vm_fixture(handle: u64) -> u8 = "mk_vm_fixture"
+    fn relay_trace(action: u32, value: u32, access: u32, signals: u64, state: [u8]) = "mk_relay_trace"
+    fn relay_access(prompt: bool) -> u32 = "mk_relay_access"
+    fn relay_wait(action: u32, ms: u32) = "mk_relay_wait"
+    fn relay_start(device: u32) = "mk_relay_start"
+    fn relay_stop(finish: bool) = "mk_relay_stop"
+    fn relay_route(action: u32) -> bool = "mk_relay_route"
+    fn focus_transcript() = "mk_focus_transcript"
+    fn relay_card() = "mk_relay_card"
     fn clear_alert() -> bool = "mk_clear_alert"
     fn alert_menu(title: [u8]) = "mk_alert_menu"
     fn dismiss() = "mk_dismiss"
     fn studio(icon: [u8], title: [u8], note: [u8], badge: [u8], tone: u32, expanded: bool, scene: u32, play: bool) = "mk_studio"
-    fn flash(icon: [u8], title: [u8], note: [u8], badge: [u8], tone: u32, expanded: bool, pin: bool, follow: bool) = "mk_flash"
+    fn flash(icon: [u8], title: [u8], note: [u8], badge: [u8], tone: u32, expanded: bool, pin: bool, follow: bool, stay: bool) = "mk_flash"
+    fn key_card(title: [u8], note: [u8], button: [u8], action: u32, held: bool) = "mk_key_card"
     fn hero(icon: [u8], title: [u8], note: [u8], tone: u32, button: [u8], action: u32) = "mk_hero"
     fn entry(time: u64, icon: [u8], title: [u8], detail: [u8]) = "mk_entry"
     fn recheck() = "mk_recheck"
+    fn key_time() -> u64 = "mk_key_time"
     fn register(standard: bool) -> bool = "mk_register"
     fn unregister() = "mk_unregister"
     fn mapping(install: bool) = "mk_mapping"
     fn preference(index: u32) -> bool = "mk_pref"
     fn save(index: u32, value: bool) = "mk_save"
     fn open(page: u32) = "mk_open"
-    fn status(name: [u8], icon: [u8], title: [u8], detail: [u8], action: [u8], text: bool, direct: bool, risk: bool) = "mk_status"
+    fn status(name: [u8], muted: bool, warning: bool, capturing: bool, title: [u8], detail: [u8], action: [u8], text: bool, direct: bool, risk: bool, mode: [u8]) = "mk_status"
     fn visible() -> bool = "mk_visible"
-    fn begin(title: [u8], status: [u8], tone: u32, overview: bool) = "mk_begin"
+    fn begin(title: [u8], status: [u8], tone: u32, overview: bool, warning: [u8], options: bool) = "mk_begin"
+    fn caption(text: [u8]) = "mk_caption"
     fn tab(icon: [u8], title: [u8], action: u32, selected: bool) = "mk_tab"
     fn group(title: [u8]) = "mk_group"
     fn row(icon: [u8], title: [u8], note: [u8], button: [u8], action: u32, kind: u32, enabled: bool) = "mk_row"
@@ -60,6 +77,12 @@ priv struct App {
     complete: bool = false
     guard: bool = false
     programs: Vec<Program> = []
+    relay: Relay = Relay {}
+    vm: u32 = 0
+    vm_error: bool = false
+    linked: bool = false
+    meeting: bool = false
+    low_latency: bool = false
     edit_group: u32 = 0
     after: Aftercall = Aftercall {}
     suspended: bool = false
@@ -81,7 +104,7 @@ priv struct App {
 
 priv fn safe_action(action: u32) -> bool {
     match action {
-        2 | 6 | 7 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 45 | 27 | 28 | 60 | 61 | 62 | 63 | 64 | 65 | 66 => true
+        2 | 6 | 7 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 18 | 96 | 45 | 27 | 28 | 60 | 61 | 62 | 63 | 64 | 65 | 66 => true
         _ => false
     }
 }
@@ -90,6 +113,9 @@ priv fn safe_action(action: u32) -> bool {
 // in the native lifecycle, hotkey and Core Audio callbacks.
 priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
     if app.read_only && !safe_action(action) { return }
+    if virtual_event(mut app, action, value) { return }
+    if relay_event(mut app, action, value) { return }
+    if action == 78 { return }
     // Process notifications must never reconcile devices or trigger writes.
     if action == 41 || action == 46 || action == 48 {
         if app.suspended || !app.after.enabled { return }
@@ -110,7 +136,9 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
         return
     }
     if action == 47 {
-        if app.ghost && app.notch { flash(app, false, "") }
+        let waiting = app.after.deferred
+        if !resume_alert(mut app) && value == 0 && app.ghost && app.notch { flash(app, false, "") }
+        if waiting { draw(app) }
         return
     }
     let before = app.input
@@ -152,9 +180,11 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
         2 => scan = true
         3 => {}
         4 => {
-            request = press_at(mut app.key, value != 0, std.perf.now_ns())
+            // Relay consumes every edge except a validated short release.
+            let tap = app.key.phase is .Relay
+            request = if tap { true } else { press_at(mut app.key, value != 0, key_time()) }
             if !request && value != 0 && app.key.phase is .Active && !scan { return }
-            borrow = request && app.key.borrow && !app.guard
+            borrow = request && !tap && app.key.borrow && !app.guard
             if app.risk { request = false }
             if request { log_event(mut app, "keyboard", "Microphone key", "Accepted press") }
         }
@@ -220,7 +250,7 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
             }
         }
         25 => {
-            if app.key.borrow { pause_control(mut app.key) }
+            if app.key.borrow || app.key.phase is .Relay { pause_control(mut app.key) }
             app.guard = !app.guard
             app.notice = ""
             log_event(mut app, "shield", if app.guard { "Mute Guard enabled" } else { "Mute Guard off" },
@@ -230,6 +260,7 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
         }
         26 => {
             app.notch = !app.notch
+            if !app.notch { app.after.deferred = false }
             Mac.save(2, app.notch)
         }
         27 => app.journal = Journal {}
@@ -284,6 +315,7 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
                     scan = true
                     retry = true
                 }
+                app.after.deferred = false
                 app.after.phase = if action == 44 { .Reviewed } else { .Dismissed }
                 close_alert(app)
             }
@@ -294,9 +326,12 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
             app.play = true
         }
         65 => app.play = true
-        66 => { if !app.ghost && !app.risk && app.loan.id == 0 { return } }
+        66 => { if !relay_busy(app.relay) && !app.ghost && !app.risk && app.loan.id == 0 { return } }
         30 | 31 => Mac.open(action)
         _ => return
+    }
+    if (action == 23 || action == 5) && registered(app.key) && app.page == 11 {
+        app.relay.access = Mac.relay_access(false)
     }
     if borrow && request {
         begin_loan(mut app)
@@ -306,6 +341,9 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
         if !app.notice.is_empty() { log_event(mut app, "exclamationmark.triangle", "Action canceled or unconfirmed", "Check input state") }
     }
     if scan || request { reconcile(mut app, retry || request, request && !app.guard && !borrow, action == 44) }
+    if (app.relay.phase is .Starting | .Listening) && app.input != app.relay.source {
+        stop_relay(mut app, false, "Microphone changed. Try again.")
+    }
     if invalid_loan(app.loan, app.input) {
         end_loan(mut app, "Input changed", false)
         reconcile(mut app, false, false, false)
@@ -317,12 +355,16 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
     let appearance = action == 26 || action == 29 || action == 34 || action == 35
     let changed = before != app.input || request || action == 25 || guard_change || appearance ||
         prior_loan != app.loan.id || prior_risk != app.risk || action == 66 || (app.ghost && (action == 1 || action == 6))
-    if action == 44 {
+    if app.vm != 0 {
+        if changed || action == 28 { virtual_hud(app) }
+    } else if relay_busy(app.relay) && !app.risk {
+        if action == 66 || changed { relay_hud(app) }
+    } else if action == 44 {
         let title = guard_title(app)
         log_event(mut app, "mic.slash", title, "Aftercall · ${guard_detail(app)}")
         if app.notch {
             Mac.flash(if covered(app) { "checkmark.shield" } else { "exclamationmark.triangle" },
-                title, guard_detail(app), "", if covered(app) { 3 } else { 2 }, true, false, app.follow)
+                title, guard_detail(app), "", if covered(app) { 3 } else { 2 }, true, false, app.follow, false)
         }
     } else if action == 28 || ((app.notch || app.risk || app.loan.id != 0) && changed && (action != 1 || app.ghost)) {
         flash(app, handoff, app.route_name)
@@ -340,7 +382,12 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
 @export("mk_event")
 pub fn event(handle: u64, action: u32, value: u32) {
     let .Some(app) = std.hot.try_box_take<App>(handle) else { return }
-    provide { Mac, DeviceSilence } { update(mut app, action, value) }
+    provide { Mac, DeviceSilence } {
+        update(mut app, action, value)
+        if action == 4 || action == 5 || action == 23 || (action >= 78 && action <= 88) || action == 97 {
+            Mac.relay_trace(action, value, app.relay.access, app.key.signals, relay_stage(app))
+        }
+    }
     std.hot.box_put<App>(handle, move app)
 }
 
@@ -373,6 +420,15 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
             let table = if result == 0 { "recognized" } else { "unrecognized" }
             std.sys.Stdio.eprintln("Read-only check • $watched of $count inputs controllable • default ${describe(input.state)} • keyboard table $table")
             return result.to_u8()
+        }
+        if arg == "--virtual-fixture" {
+            let fixture = std.hot.box_new(App {
+                page: 18, input: Input { id: 77, state: .Unmuted },
+                key: Key { phase: .Relay, calibrated: true }, relay: Relay { access: 1 }
+            })
+            let result = Mac.vm_fixture(fixture)
+            std.hot.box_drop<App>(fixture)
+            return result
         }
         let handle = std.hot.box_new(App {})
         Mac.run(handle, mapping, arg == "--preview")

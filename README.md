@@ -4,19 +4,75 @@
 
 Apple Silicon · macOS 15+ · [Latest published release and installation notes](https://github.com/Shravankb301/raz/releases/latest)
 
-## RAZ 4.0 · Aftercall
+## RAZ 5.6 · Relay, Virtual Mic and Direct
 
-Press the microphone key on your Mac to mute or unmute the default input. RAZ is a native menu-bar app for Apple Silicon, written in [Blood](https://blood-lang.org/). It takes its name from [רָז](https://biblehub.com/hebrew/7328.htm), Aramaic for “secret” or “mystery.”
+Tap the physical microphone key to mute or unmute. Hold the same key to transcribe locally, then edit, save or copy your transcript from the notch. RAZ is a native menu-bar app for Apple Silicon, written in [Blood](https://blood-lang.org/). It takes its name from [רָז](https://biblehub.com/hebrew/7328.htm), Aramaic for “secret” or “mystery.”
 
-![RAZ settings showing a simulated unmuted input](docs/general.png)
+![Simulated Relay notch with Edit, Save and Copy actions](docs/relay.gif)
 
-**With Mute Guard off, RAZ controls only the macOS default input.** Calls can use a different device. The calling app's own mute button is independent.
+**RAZ 5.6 is a source release candidate.** The download above points to the published release. Version 4.0 predates Relay. To try 5.6, [build the app](#build-and-run) and choose the route that fits your call.
+
+| Use | Choose in Relay | Setup |
+| --- | --- | --- |
+| Zoom or Google Meet | [RAZ Direct → Zoom and Google Meet](#raz-direct) | Install the [experimental driver](Driver/README.md) once. No SDK required. |
+| A call app that can select a public input | [Virtual Mic](#virtual-mic) | Start in Relay and select RAZ Virtual Microphone in the call. |
+| A custom local app | [RAZ Direct → Local SDK receiver](SDK/README.md) | Approve the receiver process. No driver required. |
+
+[See the call controls](docs/virtual-setup.png) · [Read the test results and privacy limits](Driver/verification.md)
+
+**Outside call mode and Mute Guard, RAZ controls only the macOS default input.** Calls can use a different device. The calling app's own mute button is independent.
+
+### Virtual Mic
+
+[See the integrated controls and example transcript](docs/virtual-mic.png)
+
+1. Complete [Relay setup](#set-up-relay) and leave a supported physical mic unmuted as the system default. Keep Mute Guard and temporary unmute off. In **Relay**, click **Start** under **Virtual Mic**. RAZ starts with the room muted and reads the physical mic continuously until stopped.
+2. Choose **RAZ Virtual Microphone** in the call app itself. Confirm that name there. The virtual device is public, so other apps can select it. Apps using a physical mic directly can still hear you. Call apps may need additional macOS permissions or a restart to see the input.
+3. Tap **F5** to go live or mute. Hold **F5** and wait for **Local note** before speaking. Release within 30 seconds. The room stays muted and the transcript appears in Relay. Wait a second between gestures. The notch shows the room state even when ordinary mute animations are off.
+4. **Mute in the call before stopping Virtual Mic or quitting RAZ.** Some clients switch automatically to another input when a device disappears. A route or timing fault stops capture. Check the selected microphone before restarting. Test with non-sensitive speech first.
+
+**[Low latency](docs/virtual-setup.png)** is an optional switch in Relay before you click Start. Leave it off if you take private notes often. By default RAZ keeps the last 40 ms of room audio available to discard when you press F5. Turning the switch on sends those samples immediately. Wait for **Local note** before speaking privately in either mode. The switch resets when you stop.
+
+[Routing and live WebRTC checks](experiments/aside/virtual/README.md) · [BlackHole and Loopback comparison](experiments/aside/virtual/head-to-head.md)
+
+### RAZ Direct
+
+**Zoom and Google Meet** can select [RAZ Direct as a Mac microphone](Driver/README.md) without an SDK. Install the separate driver once, off-call. This development driver is ad-hoc signed and cannot authenticate local writers. Other software on the Mac could inject audio. Keep a supported physical microphone as your Mac default. Close other tabs and apps using microphones.
+
+1. Complete [Relay setup](#set-up-relay). Choose **RAZ Direct** in the meeting itself before enabling meeting audio. Check the selected input after joining or reconnecting. If the browser was already running when the driver was installed, quit and reopen it before the call. Browsers and sites can override one another.
+2. In **Relay → RAZ Direct → Zoom and Google Meet**, click **Connect…**. Check the process path and PID. Choose **Start muted** only if you trust that receiver and have verified its input. A browser can share one audio process among tabs. RAZ refuses the connection if it cannot verify that the process uses only RAZ Direct as input. It cannot tell which tab will receive speech.
+3. Check that the notch says **Room muted**. Tap F5 to go live. Hold F5 and wait for **Local note** to take a note. After release you stay muted. Mute in the meeting before disconnecting. Check the selected device again after changing audio settings.
+
+**Local SDK receiver** still works with [compatible local apps](SDK/README.md). It uses a private socket with a separate approval and requires no driver. The SDK timing measurements below apply only to that path.
+
+RAZ Direct starts muted, keeps the 40 ms F5 privacy window even if Low latency was previously selected, and stops on receiver failure. It reads the physical microphone continuously while enabled. Wait for **Local note** before speaking privately. Other apps can still use your physical mic.
+
+[Direct controls](docs/direct-muted.png) · [Direct measurements and comparison](experiments/aside/virtual/direct.md)
 
 ### Install
 
 Open the [latest DMG](https://github.com/Shravankb301/raz/releases/latest/download/RAZ.dmg), drag RAZ to Applications and eject the disk image. Quit any older copy before opening RAZ. No separate runtime is required.
 
 The release is ad-hoc signed and has no Apple notarization. macOS may block the first launch. Review [Apple’s guidance](https://support.apple.com/en-us/102445) before deciding whether to open it. Test the [microphone key](#set-up-the-microphone-key) outside a call.
+
+### Set up Relay
+
+[Microphone](docs/general.png) shows the default input, F5 mode and Mute Guard. Open **Options…** for mute-only setup, keyboard mapping and diagnostics. The [active view](docs/mic-ready.png) shows both gestures and the current microphone state.
+
+1. Open **Relay → Preview** before your first recording. Replay shows the Listening meter and the transcript unfolding in the same notch. The preview never starts capture and its buttons are illustrative.
+2. Off-call, with Mute Guard and Borrowed Voice off, click **Microphone → Set up F5…**. This reserves the physical microphone key for this session and starts a silent key test. Approve Microphone and Speech Recognition if prompted. For denied access review System Settings → Privacy & Security, then choose **Check** in **Microphone → Options…**. The current speech language must support [on-device recognition](https://developer.apple.com/documentation/speech/sfspeechrecognizer/supportsondevicerecognition). RAZ [requires local processing](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition) and stops when unavailable.
+3. At **Test F5**, hold the physical microphone key for two seconds, then release. Expect **F5 detected** while held, followed by **F5 ready** with access granted. Wait a second before pressing again. If Dictation appears or the test fails, see [keyboard setup](#set-up-the-microphone-key). A physical F13 can also trigger Relay in Dictation mode.
+4. **F5 · Tap + hold** means both gestures are armed. A release before 320 ms toggles the same verified input once. Reaching the hold threshold consumes the gesture, including when access is denied or recording fails. Wait a second between presses. Disable **Tap to mute or unmute** for hold-only use, or disable **Hold to transcribe** to keep just the mute switch.
+5. Start with a verified unmuted default mic. Hold F5 past 320 ms, wait for **Listening**, speak a short phrase and release within 30 seconds. The notch shows the current input level and then the first line of the final transcript. This capture indicator appears even when ordinary mute animations are disabled. A fixed warning above settings stays visible while RAZ temporarily opens a muted mic, if re-muting fails or if Mute Guard cannot confirm coverage. Keep sensitive text off shared screens.
+6. In the notch, choose **Edit** to correct the transcript in Relay, **Copy** to put it on the system clipboard, or **Save…** to write a plain text file. Releasing F5 leaves your words in RAZ. Nothing is copied or sent automatically.
+
+The notch controls stay visible for about nine seconds. Open **Relay → Last transcript** to edit the text directly. The MacBook button brings the notch controls back. Edits apply to the current result in memory. The next successful transcript replaces it. Trash, sleep, switching sessions or quitting clears it. Files and clipboard copies remain separate.
+
+![F5 options with both gestures active and temporary unmute off](docs/f5-active.png)
+
+**Capturing from mute is off by default.** The optional **Allow temporary unmute** opens the hardware input for other apps too. Release before ten seconds. RAZ tries to restore mute on the original device and checks the result. If the mic was already open it stays open. Watch for **Check inputs** and verify the device yourself if restoration fails. Time limits rely on a responsive app and operating system. A crash or driver failure can leave the mic open.
+
+RAZ only starts capture for a supported, monitored default input that can be matched to the same AVFoundation device. A device change, unavailable mic, four-second startup timeout, failed recognition, missed release deadline or sleep cancels the capture. The previous successful result remains available as **Previous transcript**. The notch shows the new input and mute state when the default switches. Editing or saving a transcript restores **Keep status visible**. Transcript actions cannot cover an active temporary unmute or an unresolved re-mute warning. The audio is streamed in memory to Apple Speech. RAZ saves no audio and puts no transcript text in History.
 
 ### Aftercall · Watch for lingering microphone activity
 
@@ -31,19 +87,19 @@ Use **Edit** next to either group to choose apps. Zoom and Granola are preselect
 | Call apps | Zoom, Teams, Slack, Discord, Chrome |
 | [Voice apps](docs/aftercall-voice-apps.png) | Granola, Wispr Flow, Hex, Superwhisper |
 
-To add [Wispr Flow](docs/aftercall-flow.png), choose **Voice apps → Edit → Wispr Flow → Done** and enable **Aftercall alerts**. To add another desktop app, click **Choose…** in the appropriate group and select its application bundle. RAZ stores custom app names, bundle IDs and group choices in local preferences. Each app belongs to one group. Use **Remove** to forget a custom app. There is room for 23 custom apps alongside the nine presets.
+To add [Wispr Flow](docs/aftercall-flow.png), choose **Voice apps → Edit → Wispr Flow → Done** and enable **Aftercall alerts**. To add another desktop app, click **Choose…** in the appropriate group and select its application bundle. RAZ stores custom app names, bundle IDs and group choices in local preferences. Each app belongs to one group. Use **Remove** to forget a custom app. RAZ supports 23 custom apps alongside nine presets.
 
 When a selected call app and a selected voice app both have active input, Aftercall watches for the last call app to release the mic. Ten seconds later it checks which overlapping voice apps still have active input. You get one warning for those apps together. Dictation started after the call does not join the alert. If you use [Flow for dictation and meetings](https://docs.wisprflow.ai/articles/8884408990), RAZ cannot distinguish those modes.
 
 A new call input, failed observation, changing the selection, sleep or switching sessions cancels the pending check. If a voice app stops or its input process is replaced, it drops out of the current warning. Apps may use different helper processes across versions. Check both activity rows on your Mac before relying on an app pairing.
 
-The alert stays at the top of the display for about nine seconds. The menu and Aftercall page keep the warning available while the condition persists. Mute Guard, a temporary unmute or an unresolved mute error takes priority over the notch warning. Turning off notch animations leaves the menu, settings and History available.
+If the deadline falls during capture, RAZ waits for the notch to clear and rechecks the original apps. It shows the warning once if the same activity continues. The alert stays at the top of the display for about nine seconds. The menu and Aftercall page keep the warning available while the condition persists. Mute Guard, a temporary unmute or an unresolved mute error takes priority over the notch warning. Turning off notch animations leaves the menu, settings and History available.
 
 - **Dismiss** hides the warning for this overlap.
 - **Review** brings the running voice app forward. When several are active, it opens the Aftercall list with a **Show** button for each app. Check or stop transcription in the app itself.
 - **Mute inputs** makes one attempt to mute each supported input, then checks each result. **Check inputs** means coverage is incomplete. This leaves Guard unchanged and never unmutes a device. It does not stop transcription, block system audio or affect another computer.
 
-RAZ checks [Core Audio process input activity](https://developer.apple.com/documentation/coreaudio/audiohardwareprocess/isrunninginput) locally. It reads audio process bundle identifiers to match your selections, then subscribes to their input changes. It never opens an audio stream or reads meeting notes. No calendar, Accessibility or microphone recording permission is needed by Aftercall.
+RAZ checks [Core Audio process input activity](https://developer.apple.com/documentation/coreaudio/audiohardwareprocess/isrunninginput) locally. It reads audio process bundle identifiers to match your selections, then subscribes to their input changes. Aftercall never opens an audio stream or reads meeting notes. No calendar, Accessibility or microphone recording permission is needed by Aftercall.
 
 **Limits.** Active input cannot establish whether audio was saved, whether a meeting ended or whether an app is muted. A device change or an audio settings test can cause an alert. For browser calls, choose the browser as a call app. RAZ sees the entire browser and cannot identify a specific meeting tab. Unidentified helpers, very brief transitions, missing notifications, system-audio-only capture and back-to-back meetings where a call app holds the mic can be missed. **Not detected** means RAZ did not observe that app using input. If activity is unavailable, choose **Check again**. Verify transcription in your voice app before starting a private conversation.
 
@@ -57,13 +113,13 @@ Open [Notch Studio](docs/studio.png) from the menu bar or settings. **Current** 
 
 - **Keep status visible** leaves a small click-through label below the notch after the animation.
 - **Follow pointer** selects the display under the pointer when an alert starts.
-- **Hide device names** omits device names from input change alerts. Names remain visible in the menu, Overview, Inputs and History. Long names may truncate in the overlay. The new state has a dedicated column.
+- **Hide device names** omits device names from input change alerts. Names remain visible in the menu, Microphone, Inputs and History. Long names may truncate in the overlay. The new state has a dedicated column.
 
 ### Inputs and Mute Guard
 
 [Inputs](docs/inputs.png) lists the default and other input devices reported by Core Audio. Each badge reflects that device's own mute control.
 
-**Mute Guard starts off.** Enabling it immediately tries to mute every supported input. Guard watches for new devices and changes to mute controls. While active, F5 retries muting instead of toggling, and direct unmute is disabled. Turning Guard off or quitting leaves each microphone in its current state. Guard stays enabled across wake within a session.
+**Mute Guard starts off.** Enabling it immediately tries to mute every supported input. Guard watches for new devices and changes to mute controls. Guard disarms transcription and Borrowed Voice. In mute-only mode, F5 retries muting. Direct unmute is disabled. Turning Guard off or quitting leaves each microphone in its current state. Guard stays enabled across wake within a session.
 
 - **Inputs muted** requires a complete, nonempty inventory with a verified default and every listed device reporting mute on.
 - **Check inputs** means audio may pass. Open Inputs and use **Check again** to retry. Unsupported controls, missing devices, read failures and ignored writes cannot produce an all-muted shield.
@@ -73,8 +129,8 @@ Open [Notch Studio](docs/studio.png) from the menu bar or settings. **Current** 
 
 Use the physical key as a momentary unmute for the **muted default input**. This is session-only, off by default and unavailable with Mute Guard. Test off-call first.
 
-1. In **Key setup**, enable the key, leave **Allow mute control** off and hold F5 for about one second. Release it. Wait a second between attempts. A short tap is enough for normal toggling, but Borrowed Voice requires a continuous 0.8–5 second test press. Some keyboards send repeated pairs and cannot pass the hold test reliably.
-2. Check that Dictation stayed closed and the row says **Hold detected**. Enable **Allow mute control**, then **Borrowed Voice**. Mute the default microphone using Overview. With Borrowed Voice on, the key no longer toggles.
+1. In **Microphone → Options…**, choose **Set up mute**, leave **Tap to mute or unmute** off and hold F5 for about one second. Release it. Wait a second between attempts. A short tap is enough for normal toggling, but Borrowed Voice requires a continuous 0.8–5 second test press. Some keyboards send repeated pairs and cannot pass the hold test reliably.
+2. Check that Dictation stayed closed and the row says **Hold verified**. Enable **Tap to mute or unmute**, then **Borrowed Voice**. Mute the default microphone using Microphone. With Borrowed Voice on, the key no longer toggles.
 3. Hold to open the same verified input. Release to request mute. The status strip stays visible during the hold even if animations are disabled. RAZ attempts to re-mute the original device on input change, session suspension, normal quit, or a 10-second timeout. The timeout disarms key control. An unrelated replacement never receives the old hold’s release.
 4. If RAZ cannot verify restoration, **Check inputs** stays visible. Check the original device manually. Open **Inputs** to dismiss the warning. Dismissal does not change audio. Repeat key setup before using the feature again.
 
@@ -91,27 +147,30 @@ Use macOS 15+ on Apple Silicon with Apple's Xcode Command Line Tools. From this 
 ```sh
 make setup    # skip if .build/blood/bin/blood is already installed
 make verify   # check, lint, release tests, build, sign, render previews, inspect
-make run      # launch dist/RAZ.app
-make simulation # simulate Aftercall and Borrowed Voice
-make animation # render wings.gif and aftercall.gif in .build/previews
-make dmg      # build and checksum dist/RAZ-4.0-arm64.dmg
+make build    # build dist/RAZ.app after source changes
+make run      # open that copy, building only if missing
+make simulation # simulate Relay, Aftercall and Borrowed Voice
+make animation # render wings.gif, relay.gif and aftercall.gif in .build/previews
+make candidate # create the app DMG, optional driver, SDK zip and checksums in dist/
 ```
 
 `make setup` uses the [official installer](https://blood-lang.org/install.sh) to download Blood 0.0.25 and verify the archive checksum. The compiler and caches stay in `.build`. The first verification fetches Blood’s official test-only `verify` package pinned in `app/package.lock`. No shell profile changes are needed. Edit the sources in `app/`. To keep Blood’s cache outside its compilation checkout, `Tools/blood` refreshes a disposable Git checkout in `.build/source/` before each command.
 
-`make build` packages a locally ad-hoc signed app without launching it. Open `dist/RAZ.app` in Finder or use `make run`. Quit any previous instance before rebuilding in place. The app links Apple system libraries and runs without the compiler. This local build has no Developer ID or notarization.
+Testing and previews use `.build/verification/RAZ.bundle` with a separate bundle identifier. Running `make verify`, `make preview`, `make simulation`, `make inspect` or `make animation` leaves the installed RAZ binary intact. Use `make run` to reopen it. Quit RAZ before using `make build` to replace the app. The `make dmg` and `make candidate` targets package a fresh copy without touching the running app.
+
+`make build` packages a locally ad-hoc signed app without launching it. Open `dist/RAZ.app` in Finder or use `make run`. To view the controls without arming them, run `open dist/RAZ.app --args --show-f5`. Add `--background` and use `open -g` for a menu-only launch that leaves the current app in front. To open Relay directly, run `open dist/RAZ.app --args --show-relay`. To start guided setup instead, quit first, then run `open dist/RAZ.app --args --setup-relay`. That option requests permissions and reserves the key for a silent hold test. Optional `--relay-diagnostics` adds key counts, timing, access codes and capture stages to the macOS unified log for that launch. It omits transcript text and audio. The app links Apple system libraries and runs without the compiler. This local build has no Developer ID or notarization.
 
 To explore the UI during a call, quit any prior instance and run `open "dist/RAZ.app" --args --read-only`. The app displays the real default input status and disables microphone writes, key registration, remapping and settings changes for that launch. Quit and reopen normally after the call to use the controls.
 
 ## Set up the microphone key
 
-1. Open RAZ. It reads the default input and opens Overview. Key handling starts **off**. Click the menu-bar icon to see the device and controls. With **Click to toggle** enabled, right-click for the menu.
-2. Open **Key setup**. For an Apple keyboard with a microphone symbol at F5, start with **Dictation**. Read the scope below, then turn on **Enable key for this session**.
-3. Wait for the prompt. Press and release the actual microphone key once. Look for **Key detected** and check that Dictation did not start. RAZ cannot change audio by keypress during this test. If it fails, disable the mode and try **Standard F5**.
-4. Enable **Allow mute control**. The first press acts immediately. To suppress repeated down/up pairs, RAZ ignores presses within 650 ms of the last release. Wait a second between taps. Key setup shows incoming key signals and accepted presses separately. After waking or resuming your login session, repeat the test and rearm control. Key registration is session-only.
+1. Open RAZ. It reads the default input and opens Microphone. Key handling starts **off**. Click the menu-bar icon to see the device and controls. With **Notch Studio → Menu bar → Click to toggle** enabled, right-click for the menu.
+2. Open **Microphone → Options…**. For an Apple keyboard with a microphone symbol at F5, start with **Dictation**. Review the scope below. Choose **Set up F5…** for [both gestures](#set-up-relay) or **Set up mute** to use only the mute switch.
+3. For mute-only setup, press and release the microphone key once. Look for **F5 detected** and check that Dictation stayed closed. This test cannot toggle the mic. If the key misbehaves, use **Turn off F5** and try **Standard F5**.
+4. Turn on **Tap to mute or unmute**. In mute-only mode each accepted press acts immediately. RAZ ignores presses within 650 ms of the last release to suppress repeat bursts. Wait a second between taps. F5 options shows key signals and accepted presses separately. Test again and rearm after sleep or a session switch.
 5. Closing settings keeps the menu item running. Disable the key or quit normally to release it and attempt remap cleanup. Quitting leaves microphone states unchanged except for an active Borrowed Voice hold, which triggers a re-mute attempt.
 
-## Why two modes exist
+## Why two keyboard modes exist
 
 Apple documents the [microphone key](https://support.apple.com/guide/mac-help/mh40584/mac) and [standard function keys](https://support.apple.com/en-la/102439). The bare microphone key can send HID Consumer Voice Command (page 0x0C, usage 0xCF). macOS can handle this before an ordinary F5 shortcut sees it. Behavior varies with keyboard and OS version.
 
@@ -120,7 +179,7 @@ Apple documents the [microphone key](https://support.apple.com/guide/mac-help/mh
 
 ### Permissions and recovery
 
-The app does not record audio, install a driver, listen to general typing, or request Microphone, Accessibility or Input Monitoring access. It uses a single global hotkey and Core Audio device properties. macOS restrictions, managed policies or other shortcut tools can block setup. Use Standard F5 or the menu if blocked. Do not run as root or disable security protections.
+Mute-only setup needs no microphone permission. Guided tap and hold setup requests Microphone and Speech Recognition access for Relay. Keyboard setup uses no driver, general typing monitor, Accessibility or Input Monitoring access. RAZ uses a single global hotkey and Core Audio device properties. macOS restrictions, managed policies or other shortcut tools can block setup. Use Standard F5 or the menu if blocked. Do not run as root or disable security protections.
 
 Inspect mappings before and after setup with this read-only command.
 
@@ -147,8 +206,8 @@ RAZ listens for inventory, default input and Core Audio service changes, plus mu
 
 * `make test` runs Blood release tests with pure data and in-memory services. These cover state transitions, held keys, stale input, rejected writes, Guard decisions, timeline wraparound, animation bounds, HID encoding, remap verification and cleanup conflicts.
 * The [finite model](app/guardian_tests.blood) uses Blood’s `verify` library to explore two device IDs, changing observations, Guard on and off, read-only mode and accepted or rejected writes. It checks the production toggle and acknowledgment predicates. The proof applies only to this model. Hardware behavior, timing, the native bridge and actual silence remain outside its scope.
-* `make preview` renders simulated settings pages to `.build/previews/` without a status item, audio hardware or key registration. The [Key setup preview](docs/keyboard.png) shows both keyboard modes.
-* `make simulation` injects Zoom, Wispr Flow, Granola and custom app input changes and deadline events into Aftercall. It checks cancellations, wake, stale actions, dismissal and rejected writes with mock devices. It also exercises the app controller with synthetic key edges, a mock key registration and in-memory inputs. It checks release, a mid-hold device switch, timeout handling, suspension and rejected restoration. It does not exercise the physical key or OS timer delivery.
+* `make preview` renders simulated settings pages to `.build/previews/` without a status item, audio hardware or key registration. The [F5 options preview](docs/keyboard.png) shows both keyboard modes.
+* `make simulation` exercises Relay with synthetic keys, devices, permission results and text. It checks early release, repeated edges, unavailable speech, literal Unicode text, duplicate results, editing, explicit copy, clearing, device changes, sleep, timeouts and failed mute restoration. The cross-feature run checks key diagnostics, tap timing, delayed Aftercall alerts, pin restoration, device badges, hidden names, Guard and temporary unmute priority. Aftercall tests simulate Zoom, Wispr Flow, Granola and custom apps, including cancellation, wake, dismissal and rejected writes. Physical keys and OS timer delivery require manual verification.
 * `make inspect` briefly reads real input devices, mute controls, the keyboard table and Core Audio process metadata, then detaches listeners. No audio stream, writes or key registration. Recognizing the table only verifies its format.
 
 ### Manual verification off-call
@@ -160,6 +219,12 @@ RAZ listens for inventory, default input and Core Audio service changes, plus mu
 5. Turn Guard off and confirm no input automatically unmutes. Test **Show live status** in full screen and with Reduce Motion. Disable the key and quit normally. Verify the original key behavior and compare mapping tables. Restore your desired audio state.
 6. With Guard off, follow the Borrowed Voice steps. Test a short hold, a hold past the deadline and changing the default mid-hold. Check the original and new inputs independently. Confirm the timeout disarms control. Quit normally and check remap cleanup.
 7. Try the four simulated scenes. Compare the simulated labels to the live menu, test Keep status visible with a second monitor and confirm that hidden device names stay hidden across a handoff.
+
+### Verify Relay off-call
+
+1. Try **Preview** before allowing speech access. Confirm that no microphone indicator or permission prompt appears. Check the demo with Reduce Motion and on an external display.
+2. Follow Relay setup with the physical key. With another app in front, tap twice one second apart. Verify one transition on each release, no Dictation panel and a return to the original state. Hold to record and verify the hold never acts as a tap. Speak a harmless phrase and release. Check the macOS mic indicator and verify that the clipboard stays unchanged. Choose Edit, correct a word, then check that Copy and Save both use the edited text. Repeat offline with an installed speech language.
+3. Test silence, early release and an input change. Confirm capture ends and no partial text replaces the last result. With temporary unmute disabled, confirm that a muted mic remains muted. If testing temporary unmute, use an independent input meter and confirm re-mute on release and timeout. Verify the original mic after a handoff. Do this away from other calls and recorders.
 
 ### Verify Aftercall with the desktop apps
 
@@ -174,6 +239,6 @@ RAZ listens for inventory, default input and Core Audio service changes, plus mu
 
 [Blood](https://blood-lang.org/) is **early pre-alpha**. The [official project](https://github.com/anomalyco/blood) warns of breaking changes before 1.0 and known ownership-checker gaps. Keep the compiler pinned, review the [FFI guide](https://github.com/anomalyco/blood/blob/v0.0.25/docs/guide/ffi.md) when upgrading and rerun verification.
 
-The entry point, state, mute decisions, key lifecycle, HID commands and verification, Guard policy, Aftercall app matching and transitions, timeline, temporary unmute policy, handoff decisions, motion curves, overlay timing, settings declarations and tests are Blood. Objective-C in `app/mac` adapts AppKit, Core Audio, Carbon and dispatch queues. AppKit receives copied UI strings. The app is event-driven without continuous polling or audio processing. `Tools/icon.m` generates bundle artwork at build time.
+The entry point, state, mute decisions, key lifecycle, HID commands and verification, Guard policy, Relay authorization gates, capture transitions, transcript actions, Aftercall app matching and transitions, timeline, temporary unmute policy, handoff decisions, motion curves, overlay timing, settings declarations and tests are Blood. Objective-C in `app/mac` adapts AppKit, AVFoundation, Speech, Core Audio, Carbon and dispatch queues. AppKit receives copied UI strings. The app is event-driven. Relay starts a capture session on demand and refreshes its tiny input meter only while listening. `Tools/icon.m` generates bundle artwork at build time.
 
 Blood computes the motion curves and AppKit draws the panel using system fonts and symbols. The panel sleeps through the still portion of each animation, then releases its timer. With **Keep status visible** on, the label stays still. Studio replays stop after one pass.

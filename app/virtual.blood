@@ -1,0 +1,194 @@
+namespace raz
+
+// 1–4 are the audio worker's confirmed gate states. Starting and stopped
+// both own F5, so a delayed release cannot toggle the system microphone.
+priv fn virtual_ready(app: App) -> bool {
+    app.vm == 0 && !app.read_only && !app.suspended && !app.guard && !app.risk &&
+    app.loan.id == 0 && !app.key.borrow && !app.key.held && app.key.calibrated &&
+    app.key.phase is .Relay && app.relay.access == 1 && !relay_busy(app.relay) &&
+    app.input.id != 0 && app.input.state is .Unmuted
+}
+
+priv fn virtual_title(state: u32) -> str {
+    match state {
+        1 => "Room muted"
+        2 => "Room live"
+        3 => "Room paused"
+        4 => "Local note"
+        5 => "Starting muted"
+        _ => "Check call input"
+    }
+}
+
+priv fn virtual_tone(state: u32) -> u32 {
+    match state {
+        1 => 0
+        2 => 1
+        3 | 5 => 7
+        4 => 6
+        _ => 2
+    }
+}
+
+priv fn virtual_icon(state: u32) -> str {
+    match state {
+        2 => "mic.fill"
+        4 => "waveform"
+        6 => "exclamationmark.triangle"
+        _ => "mic.slash.fill"
+    }
+}
+
+priv fn virtual_hud(app: App) needs { Mac } {
+    let s = app.vm
+    let note = match s {
+        1 => "Tap F5 to speak · Hold for a note"
+        2 => if app.low_latency { "Low latency · Tap F5 to mute" } else { "Tap F5 to mute · Hold for a note" }
+        3 => "Keep holding for a local note"
+        4 => "Room muted · Release to finish"
+        5 => if app.meeting { "Checking the call microphone" } else if app.linked { "Connecting to the local receiver" } else { "Select RAZ Virtual Microphone in your call" }
+        _ => if app.meeting { "Mute in your call · Check its mic" } else if app.linked { "Audio stopped · Reconnect in Relay" } else { "Audio stopped · Check the mic in your call" }
+    }
+    Mac.flash(virtual_icon(s), virtual_title(s), note, if app.linked { "Direct" } else { "" }, virtual_tone(s),
+        true, true, app.follow, s >= 3)
+}
+
+priv fn virtual_result(app: App) needs { Mac } {
+    Mac.flash("waveform", if app.relay.previous { "Previous transcript" } else { "Transcript ready" },
+        "", "Room muted", 5, true, false, app.follow, false)
+}
+
+priv fn virtual_controls(app: App) needs { Mac } {
+    Mac.group("Virtual Mic")
+    if app.vm == 0 {
+        let hint = if app.vm_error { "Check mic access, input and output. Then try again." }
+            else if app.key.borrow { "Turn off temporary unmute in F5 options first." }
+            else if app.guard { "Turn off Mute Guard first." }
+            else if !(app.key.phase is .Relay) || app.relay.access != 1 { "Set up F5 and local transcription to use call mode." }
+            else if app.input.state is .Muted { "Unmute the physical input before starting." }
+            else if !(app.input.state is .Unmuted) { "Choose a supported physical input in Sound settings." }
+            else { "Starts muted. Reads the mic continuously until stopped." }
+        Mac.row("phone.fill", "RAZ Virtual Microphone", hint, "Start", 200, BUTTON, virtual_ready(app))
+        Mac.row("bolt.fill", "Low latency", if app.low_latency {
+            "Wait for Local note before speaking privately. Resets when you stop."
+        } else { "Send speech sooner. Wait for Local note or the call may hear your first words." },
+            "", 203, toggle_style(app.low_latency), !app.read_only && !app.suspended)
+        Mac.group("RAZ Direct")
+        Mac.row("video.fill", "Zoom and Google Meet", if virtual_ready(app) {
+            "Select RAZ Direct in the call. Close other mic tabs. Starts muted."
+        } else { hint }, "Connect…", 206, BUTTON, virtual_ready(app))
+        Mac.row("cable.connector", "Local SDK receiver", "One compatible app · 40 ms protection · Starts muted", "Connect…", 204, BUTTON, virtual_ready(app))
+        return
+    }
+    if app.linked {
+        Mac.row(virtual_icon(app.vm), if app.vm == 6 { "Receiver disconnected" } else { virtual_title(app.vm) },
+            if app.meeting { "RAZ Direct · 40 ms protection · Meeting audio" } else { "RAZ Direct · 40 ms protection · One local receiver" }, "Stop", 200, BUTTON, true)
+    } else {
+        Mac.row(virtual_icon(app.vm), virtual_title(app.vm), "Mute in your call before stopping or quitting RAZ.", "Stop", 200, BUTTON, true)
+        Mac.row("phone.fill", "Select RAZ Virtual Microphone", "Choose it inside the call. Other microphones bypass F5.", "", 0, BUTTON, false)
+    }
+    if app.vm != 6 {
+        Mac.row("keyboard", "Tap F5 to switch the room mic", "Hold for a local note. Release leaves the room muted.", "", 0, BUTTON, false)
+        Mac.caption(if app.meeting { "Close other microphone tabs. Approval covers the browser audio process." }
+            else if app.linked { "Only the approved app is protected. Other apps can still use the physical mic." }
+            else if app.low_latency { "Low latency · Mic on. Wait for Local note before speaking privately." }
+            else { "The physical mic stays on. Wait for Local note before speaking." })
+    } else {
+        Mac.caption(if app.meeting { "Mute in your call. Close other mic tabs, select RAZ Direct, then stop and reconnect." }
+            else if app.linked { "Audio stopped. Click Stop and reconnect to approve a new session." }
+            else { "Audio stopped. Check the call input, then stop and restart Virtual Mic." })
+    }
+}
+
+// Keep microphone and gesture ownership exclusive until explicit removal.
+priv fn virtual_event(mut app: App, action: u32, value: u32) -> bool needs { Mac } {
+    // Choose before starting. Never change the delay under a live call.
+    if action == 9 { app.low_latency = false }
+    if action == 203 {
+        if app.vm == 0 && !app.suspended && !relay_busy(app.relay) && !app.read_only {
+            app.low_latency = !app.low_latency
+            draw(app)
+        }
+        return true
+    }
+    if action == 206 {
+        if virtual_ready(app) { Mac.vm_meeting() }
+        return true
+    }
+    if action == 204 {
+        if virtual_ready(app) { Mac.vm_pair() }
+        return true
+    }
+    let connect = action == 205 || action == 207
+    if connect && app.vm != 0 { return true }
+    if action == 200 || connect {
+        app.vm_error = false
+        if app.vm != 0 {
+            Mac.vm_stop(false)
+            app.vm = 0
+            app.linked = false
+            app.meeting = false
+            app.low_latency = false
+            app.key.held = false
+            Mac.dismiss()
+            if !resume_alert(mut app) && app.ghost && app.notch { flash(app, false, "") }
+        } else if virtual_ready(app) {
+            if connect { app.low_latency = false }
+            app.vm_error = !Mac.vm_start(app.input.id, app.low_latency, connect, action == 207)
+            app.linked = !app.vm_error && connect
+            app.meeting = app.linked && action == 207
+            if !app.vm_error {
+                app.vm = 5
+                app.relay.demo = false
+                app.relay.note = ""
+                virtual_hud(app)
+            }
+        }
+        draw(app)
+        return true
+    }
+    if app.vm == 0 { return false }
+    match action {
+        4 => {
+            if app.vm != 6 { Mac.vm_key(value != 0) }
+            return true
+        }
+        201 => {
+            if app.vm == 6 { return true }
+            app.vm = if value >= 1 && value <= 4 { value } else { 6 }
+            if app.vm == 4 {
+                app.relay.previous = app.relay.result
+                app.relay.note = ""
+            }
+            virtual_hud(app)
+        }
+        202 => {
+            if app.vm == 6 { return true }
+            if value == 1 {
+                app.relay.result = true
+                app.relay.previous = false
+                app.relay.note = ""
+                if app.vm == 1 { virtual_result(app) }
+            }
+            else { app.relay.note = "No local transcript. Check on-device speech." }
+        }
+        6 | 9 => {
+            Mac.vm_stop(true)
+            app.vm = 6
+            return false
+        }
+        47 => {
+            if value == 0 { virtual_hud(app) }
+            return true
+        }
+        95 => {
+            if app.vm == 1 && app.relay.result { virtual_result(app) }
+            return true
+        }
+        28 | 66 => virtual_hud(app)
+        3 | 23 | 24 | 25 | 33 | 44 | 82 | 83 | 93 | 96 | 97 | 137 => return true
+        _ => return false
+    }
+    draw(app)
+    true
+}

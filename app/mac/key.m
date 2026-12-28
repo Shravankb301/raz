@@ -6,13 +6,31 @@ static EventHotKeyRef hotkey;
 static EventHandlerRef handler;
 static const OSType signature = 'MiKy';
 static UInt32 generation;
+static uint64_t eventTime;
+uint64_t mk_key_time(void) { return eventTime; }
 static OSStatus receiveKey(EventHandlerCallRef next, EventRef event, void *context) {
-    (void)next; (void)context;
+    (void)next;
     EventHotKeyID key;
     if (GetEventParameter(event, kEventParamDirectObject, typeEventHotKeyID, NULL, sizeof(key), NULL, &key)
-        || key.signature != signature || key.id != generation || !hotkey) return eventNotHandledErr;
+        || key.signature != signature || key.id != generation || (!hotkey && !context)) return eventNotHandledErr;
+    // Use the physical edges even if the main queue was delayed.
+    eventTime = (uint64_t)(GetEventTime(event)*1e9);
     sendEventToBlood(4, GetEventKind(event) == kEventHotKeyPressed);
+    eventTime = 0;
     return noErr;
+}
+
+// Exercise the same Carbon event parser without taking over the user's
+// global shortcut, installing a mapping or posting input to other apps.
+bool virtualTestKey(bool down) {
+    EventRef event=NULL;
+    EventHotKeyID key={signature,generation};
+    if (hotkey || CreateEvent(NULL,kEventClassKeyboard,down?kEventHotKeyPressed:kEventHotKeyReleased,
+                              GetCurrentEventTime(),kEventAttributeNone,&event)) return false;
+    bool ok=!SetEventParameter(event,kEventParamDirectObject,typeEventHotKeyID,sizeof key,&key) &&
+            receiveKey(NULL,event,&key)==noErr;
+    ReleaseEvent(event);
+    return ok;
 }
 
 void mk_unregister(void) {

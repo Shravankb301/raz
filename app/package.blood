@@ -8,9 +8,9 @@ Package {
     ffi: .Some { value: Ffi {
         symbols: ["mk_*", "stopAudio"]
         macos: Link {
-            c_sources: ["mac/platform.m", "mac/audio.m", "mac/aftercall.m", "mac/key.m", "mac/views.m", "mac/notch.m"]
+            c_sources: ["mac/platform.m", "mac/virtual.m", "mac/relay.m", "mac/audio.m", "mac/aftercall.m", "mac/key.m", "mac/views.m", "mac/notch.m"]
             c_flags: ["-fobjc-arc"]
-            frameworks: ["AppKit", "CoreAudio", "Carbon", "QuartzCore", "UniformTypeIdentifiers"]
+            frameworks: ["AppKit", "AVFoundation", "Speech", "CoreAudio", "AudioToolbox", "Carbon", "QuartzCore", "UniformTypeIdentifiers"]
         }
     } }
 }
