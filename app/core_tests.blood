@@ -1,0 +1,113 @@
+namespace raz
+
+test "only an exact live mute readback yields Muted" {
+    assert classify(5, 1, 5).state is .Muted
+    assert classify(5, 0, 5).state is .Unmuted
+    assert classify(5, -2, 5).state is .Unsupported
+    assert classify(5, -1, 5).state is .Unknown
+    assert classify(5, 2, 5).state is .Unknown
+    assert classify(0, 1, 0).state is .Missing
+    assert classify(5, 1, 2).state is .Unknown
+    assert classify(std.u32.MAX, 1, std.u32.MAX).state is .Unknown
+}
+
+test "unavailable devices never offer an action or a mute icon" {
+    for state in [State.Unknown, State.Missing, State.Unsupported] {
+        let input = Input { id: 23, state }
+        assert target(input, input).is_none()
+        assert symbol(state) != symbol(.Muted)
+        assert describe(state) != "Muted"
+    }
+}
+
+test "read before write refuses device and external state changes" {
+    let live = classify(4, 0, 4)
+    let muted = classify(4, 1, 4)
+    assert target(live, muted).is_none()
+    assert target(muted, live).is_none()
+    assert target(live, classify(2, 0, 2)).is_none()
+    assert target(live, live) == .Some(1)
+    assert target(muted, muted) == .Some(0)
+}
+
+test "successful writes require same-device readback in both directions" {
+    let live = classify(9, 0, 9)
+    let muted = classify(9, 1, 9)
+    let app = App { input: live }
+    finish_change(mut app, live, true, muted)
+    assert app.input == muted && app.notice.is_empty()
+    finish_change(mut app, muted, true, live)
+    assert app.input == live && app.notice.is_empty()
+    assert !confirmed(live, true, classify(10, 1, 10))
+}
+
+test "failed or ignored writes never predict mute" {
+    let live = classify(7, 0, 7)
+    let muted = classify(7, 1, 7)
+    let app = App { input: live }
+    finish_change(mut app, live, false, muted)
+    assert app.input.state is .Unknown
+    assert !app.notice.is_empty()
+    finish_change(mut app, live, true, live)
+    assert app.input == live && !app.notice.is_empty()
+    finish_change(mut app, muted, true, muted)
+    assert app.input.state is .Unknown
+    finish_change(mut app, live, true, classify(7, -1, 7))
+    assert app.input.state is .Unknown
+}
+
+test "a switch during a write discards the old device" {
+    let original = classify(7, 0, 7)
+    let app = App { input: original }
+    let fresh = classify(8, 0, 8)
+    finish_change(mut app, original, true, fresh)
+    assert app.input == fresh && !app.notice.is_empty()
+}
+
+test "first key press is a test and every key starts off" {
+    let key = Key {}
+    assert !press_at(mut key, true, 0)
+    key.phase = .Testing
+    assert !press_at(mut key, true, 0)
+    assert key.phase is .Detected
+    assert !press_at(mut key, false, 0)
+    assert !press_at(mut key, true, 0)
+}
+
+test "holding the key toggles only once even across enable" {
+    let key = Key { phase: .Testing }
+    assert !press_at(mut key, true, 0)
+    key.phase = .Active
+    assert !press_at(mut key, true, 0)
+    assert !press_at(mut key, false, 0)
+    assert press_at(mut key, true, QUIET_NS)
+    for _ in 0..100 { assert !press_at(mut key, true, QUIET_NS) }
+    assert !press_at(mut key, false, QUIET_NS)
+    assert press_at(mut key, true, 2 * QUIET_NS)
+}
+
+test "key changes are inert until setup completes" {
+    for p in [Phase.Off, Phase.Installing, Phase.Removing] {
+        let key = Key { phase: p }
+        assert !press_at(mut key, true, 0)
+        assert !registered(key)
+    }
+}
+
+test "read-only sessions allow navigation but no key, preference or microphone actions" {
+    for a in [1u32, 3, 4, 5, 20, 21, 22, 23, 24, 30, 31] { assert !safe_action(a) }
+    for a in [2u32, 6, 7, 10, 11, 12] { assert safe_action(a) }
+}
+
+test "rapid complete down and up pairs never reverse the first toggle" {
+    let key = Key { phase: .Active }
+    for i in 0..30 {
+        let start: u64 = i * 200000000
+        let accepted = press_at(mut key, true, start)
+        assert accepted == (i == 0)
+        assert !press_at(mut key, false, start + 20000000)
+    }
+    assert key.signals == 30 && key.requests == 1
+    assert press_at(mut key, true, 7000000000)
+    assert key.requests == 2
+}

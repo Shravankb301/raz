@@ -1,0 +1,83 @@
+namespace raz
+
+priv const EMPTY: str = "RegistryID  Key  Value\n100000ce2  UserKeyMapping  (null)\n"
+priv const MAPPED: str = "RegistryID Key Value\n100000ce2 UserKeyMapping (\n {\n HIDKeyboardModifierMappingDst = 30064771176;\n HIDKeyboardModifierMappingSrc = 51539607759;\n }\n)\n"
+
+test "Dictation usage and F13 are encoded exactly" {
+    assert mapping_json(true) == r#"{"UserKeyMapping":[{"HIDKeyboardModifierMappingSrc":51539607759,"HIDKeyboardModifierMappingDst":30064771176}]}"#
+    assert mapping_json(false) == r#"{"UserKeyMapping":[]}"#
+    assert parse_table(EMPTY) is .Some(e) && e.contents is .Empty
+    assert parse_table(MAPPED) is .Some(m) && m.contents is .Exact
+}
+
+test "refuse bad headers, no matches and duplicate services" {
+    assert parse_table("").is_none()
+    assert parse_table("RegistryID Key Value").is_none()
+    assert parse_table("${EMPTY}100000ce2 UserKeyMapping ()").is_none()
+    assert parse_table("RegistryID Key Value 3 BBB (null)").is_none()
+}
+
+test "mixed mapping tables and edits cannot be cleared" {
+    let mixed = "${MAPPED}100000ce3 UserKeyMapping (null)"
+    assert parse_table(mixed) is .Some(m) && m.contents is .Other
+    let edited = MAPPED.replace("30064771176", "30064771177")
+    assert parse_table(edited) is .Some(e) && e.contents is .Other
+}
+
+// MemFs records every simulated write. No test provides the real Process layer.
+priv layer FakeKeyboard: MappingIO needs { std.sys.Fs } {
+    fn read() -> str { std.sys.Fs.read_text("/table") ?? "" }
+    fn write(on: bool) -> bool {
+        let value = if on { MAPPED } else { EMPTY }
+        let result = try std.sys.write_text("/table", value)
+        result.is_ok()
+    }
+}
+
+priv layer Ignored: MappingIO {
+    fn read() -> str { EMPTY }
+    fn write(on: bool) -> bool { on }
+}
+
+test "remap lifecycle verifies and restores exactly what it owns" {
+    provide { std.sys.MemFs, FakeKeyboard } {
+        let owned: Vec<str> = []
+        std.sys.write_text("/table", EMPTY)?
+        assert install(mut owned) == 0
+        assert MappingIO.read() == MAPPED
+        assert owned.len() == 1
+        assert restore(mut owned) == 0
+        assert MappingIO.read() == EMPTY
+        assert owned.is_empty()
+    }
+}
+
+test "never adopt an existing remap" {
+    provide { std.sys.MemFs, FakeKeyboard } {
+        let owned: Vec<str> = []
+        std.sys.write_text("/table", MAPPED)?
+        assert install(mut owned) == 1
+        assert owned.is_empty()
+        assert restore(mut owned) == 0
+        assert MappingIO.read() == MAPPED
+    }
+}
+
+test "different keyboards and concurrent edits block cleanup" {
+    provide { std.sys.MemFs, FakeKeyboard } {
+        let owned: Vec<str> = ["100000ce2"]
+        for table in [MAPPED.replace("100000ce2","1234"), MAPPED.replace("30064771176","4"), "bad"] {
+            std.sys.write_text("/table", table)?
+            assert restore(mut owned) == 4
+            assert MappingIO.read() == table
+        }
+    }
+}
+
+test "ignored hidutil writes fail verification" {
+    provide { Ignored } {
+        let owned: Vec<str> = []
+        assert install(mut owned) == 3
+        assert owned.is_empty()
+    }
+}

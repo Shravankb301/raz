@@ -1,0 +1,126 @@
+namespace raz
+
+// The bridge copies UTF-8 slices during the call. No borrowed Blood data
+// escapes to AppKit. App state is pinned to the main thread.
+extern service Mac {
+    fn inspect(mapping: u64) -> u32 = "mk_inspect"
+    fn run(handle: u64, mapping: u64, preview: bool) = "mk_run"
+    fn stop_audio() = "stopAudio"
+    fn device() -> u32 = "mk_device"
+    fn read(id: u32) -> i32 = "mk_read"
+    fn write(id: u32, value: u32) -> bool = "mk_write"
+    fn recheck() = "mk_recheck"
+    fn register(standard: bool) -> bool = "mk_register"
+    fn unregister() = "mk_unregister"
+    fn mapping(install: bool) = "mk_mapping"
+    fn preference(index: u32) -> bool = "mk_pref"
+    fn save(index: u32, value: bool) = "mk_save"
+    fn open(page: u32) = "mk_open"
+    fn status(icon: [u8], title: [u8], detail: [u8], action: [u8], text: bool, direct: bool) = "mk_status"
+    fn visible() -> bool = "mk_visible"
+    fn begin(title: [u8]) = "mk_begin"
+    fn tab(icon: [u8], title: [u8], action: u32, selected: bool) = "mk_tab"
+    fn group(title: [u8]) = "mk_group"
+    fn row(icon: [u8], title: [u8], note: [u8], button: [u8], action: u32, kind: u32, enabled: bool) = "mk_row"
+    fn finish() = "mk_finish"
+}
+
+priv struct App {
+    read_only: bool = false
+    input: Input = Input {}
+    key: Key = Key {}
+    page: u32 = 10
+    text: bool = true
+    direct: bool = false
+    notice: str = ""
+}
+
+priv fn safe_action(action: u32) -> bool {
+    match action {
+        2 | 6 | 7 | 10 | 11 | 12 => true
+        _ => false
+    }
+}
+
+// NSMenu and view controls share the same action IDs. Events 1–7 originate
+// in the native lifecycle, hotkey and Core Audio callbacks.
+priv fn update(mut app: App, action: u32, value: u32) needs { Mac } {
+    if app.read_only && !safe_action(action) { return }
+    match action {
+        1 => {
+            app.read_only = value != 0
+            app.text = Mac.preference(0)
+            app.direct = !app.read_only && Mac.preference(1)
+            refresh(mut app)
+        }
+        2 => refresh(mut app)
+        3 => toggle_mic(mut app)
+        4 => {
+            if press_at(mut app.key, value != 0, std.perf.now_ns()) { toggle_mic(mut app) }
+            else if value == 0 { return }
+        }
+        5 => mapping_result(mut app.key, value)
+        6 => {
+            app.key.held = false
+            if app.key.phase is .Active { app.key.phase = .Testing }
+            refresh(mut app)
+        }
+        7 => {
+            app.notice = ""
+            refresh(mut app)
+        }
+        10 | 11 | 12 => {
+            app.page = action
+            refresh(mut app)
+        }
+        20 => {
+            app.text = !app.text
+            Mac.save(0, app.text)
+        }
+        21 => {
+            app.direct = !app.direct
+            Mac.save(1, app.direct)
+        }
+        22 => {
+            if app.key.phase is .Off {
+                app.key.standard = value == 1
+                app.key.error = ""
+            }
+        }
+        23 => switch_key(mut app.key)
+        24 => {
+            if app.key.phase is .Detected { app.key.phase = .Active }
+            else if app.key.phase is .Active { app.key.phase = .Detected }
+        }
+        30 | 31 => Mac.open(action)
+        _ => return
+    }
+    draw(app)
+}
+
+@export("mk_event")
+pub fn event(handle: u64, action: u32, value: u32) {
+    let .Some(app) = std.hot.try_box_take<App>(handle) else { return }
+    provide { Mac } { update(mut app, action, value) }
+    std.hot.box_put<App>(handle, move app)
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    let arg = std.sys.Env.arg(0) ?? ""
+    let mapping = std.hot.box_new_shared<Vec<str>>([])
+    defer std.hot.box_drop<Vec<str>>(mapping)
+    provide { Mac } {
+        if arg == "--inspect" {
+            let input = sample()
+            Mac.stop_audio()
+            let result = Mac.inspect(mapping)
+            let table = if result == 0 { "recognized" } else { "unrecognized" }
+            std.sys.Stdio.eprintln("Read-only check • input ${describe(input.state)} • keyboard table $table")
+            return result.to_u8()
+        }
+        let handle = std.hot.box_new(App {})
+        Mac.run(handle, mapping, arg == "--preview")
+        std.hot.box_drop<App>(handle)
+    }
+    0
+}

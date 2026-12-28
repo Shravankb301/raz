@@ -1,0 +1,115 @@
+namespace raz
+
+// AppKit primitives. All pages, row content, actions and enabled states
+// are built from the same snapshot as the status item.
+priv const BUTTON: u32 = 0
+priv const OFF: u32 = 1
+priv const ON: u32 = 2
+priv const CAPS: u32 = 3
+priv const MODE: u32 = 4
+priv const DEVICE: u32 = 6
+priv const GOOD: u32 = 7
+priv const CAUTION: u32 = 8
+
+priv fn toggle_style(enabled: bool) -> u32 {
+    if enabled { ON } else { OFF }
+}
+
+priv fn audio_action(state: State) -> str {
+    match state {
+        .Muted => "Unmute"
+        .Unmuted => "Mute"
+        _ => "Check again"
+    }
+}
+
+priv fn general(app: App) needs { Mac } {
+    let input = app.input
+    let state = input.state
+    let note = if app.notice.is_empty() { guidance(state) } else { app.notice.clone() }
+    let audio_style = if state is .Unmuted { GOOD } else { CAUTION }
+    Mac.group("")
+    Mac.row(symbol(state), describe(state), note, audio_action(state),
+        if can_toggle(input) { 3 } else { 7 }, audio_style, true)
+    Mac.row("hifispeaker.2", "Default input", "", "", 30, DEVICE, true)
+
+    Mac.group("Keyboard")
+    let hint = if app.read_only { "Key handling is disabled for this session" } else if app.key.phase is .Off && app.key.error.is_empty() {
+        "Set up the physical Dictation key"
+    } else { key_status(app.key) }
+    Mac.row("keyboard", "Microphone key", hint, "F5", 11, CAPS, true)
+
+    Mac.group("Menu bar")
+    Mac.row("textformat", "Show status text", "Display the state beside the icon", "", 20, toggle_style(app.text), true)
+    Mac.row("cursorarrow.click", "Click to toggle", "Right-click always opens the menu", "", 21, toggle_style(app.direct), true)
+}
+
+priv fn keyboard(app: App) needs { Mac } {
+    let key = app.key
+    let mode = if key.standard { MODE + 1 } else { MODE }
+    Mac.group("")
+    Mac.row("keyboard", "Key mode", "", "", 22, mode, key.phase is .Off)
+    let detail = if key.standard {
+        "Reserves plain F5 across apps for this session."
+    } else {
+        "Remaps Dictation to F13 across apps until disabled or quit."
+    }
+    Mac.row("key", "Enable key for this session", detail, "", 23,
+        toggle_style(registered(key) || key.phase is .Installing), !busy(key))
+
+    Mac.group("Key test")
+    let active = key.phase is .Active
+    let detected = key.phase is .Detected | .Active
+    let title = if detected { "Key detected" } else { "Test the microphone key" }
+    Mac.row(if detected { "checkmark.circle" } else { "hand.tap" }, title, key_status(key),
+        "F5", 0, CAPS, false)
+    let hint = if active { "Wait a second between presses" } else { "Available after the first test press" }
+    Mac.row("mic", "Allow mute control", hint, "", 24, toggle_style(active), detected)
+    if registered(key) {
+        let counts = "Key signals · ${key.signals}     Toggle requests · ${key.requests}"
+        Mac.row(symbol(app.input.state), describe(app.input.state), counts, "", 0, BUTTON, false)
+    }
+
+    Mac.group("Setup")
+    if key.standard {
+        Mac.row("globe", "Use standard function keys", "Choose Keyboard Shortcuts → Function Keys, or hold Fn while pressing F5.", "Keyboard", 31, BUTTON, true)
+    } else {
+        Mac.row("info.circle", "If Dictation still starts", "Disable this mode, then try Standard F5. A real F13 key also triggers this mode.", "Keyboard", 31, BUTTON, true)
+    }
+}
+
+priv fn help() needs { Mac } {
+    Mac.group("")
+    Mac.row("scope", "Default input only", "Apps using another microphone can still hear you. Check the input in your calling app.", "Sound", 30, BUTTON, true)
+    Mac.row("mic.slash", "When you see Muted", "The device reports its main input mute is on. This does not measure sound or mute other devices.", "", 0, BUTTON, false)
+
+    Mac.group("Privacy")
+    Mac.row("lock", "No recording", "RAZ reads and changes a Core Audio control. It never opens an audio stream.", "", 0, BUTTON, false)
+    Mac.row("keyboard", "One global key", "If macOS blocks the remap, use Standard F5. No typing monitor or Accessibility access is needed.", "Key setup", 11, BUTTON, true)
+
+    Mac.group("Restoring Dictation")
+    Mac.row("arrow.counterclockwise", "Disable the key or quit normally", "A crash or keyboard change can leave F13 mapped. Restart to clear temporary mappings.", "", 0, BUTTON, false)
+}
+
+priv fn draw(app: App) needs { Mac } {
+    let state = app.input.state
+    let detail = if app.notice.is_empty() { guidance(state) } else { app.notice.clone() }
+    let action = if can_toggle(app.input) { audio_action(state) } else { "" }
+    Mac.status(symbol(state), describe(state), detail, action, app.text, app.direct)
+    if !Mac.visible() { return }
+    let title = match app.page {
+        11 => "Key setup"
+        12 => "Help & privacy"
+        _ => "General"
+    }
+    Mac.begin(title)
+    Mac.tab("gearshape", "General", 10, app.page == 10)
+    Mac.tab("keyboard", "Key setup", 11, app.page == 11)
+    Mac.tab("questionmark.circle", "Help & privacy", 12, app.page == 12)
+    match app.page {
+        11 => keyboard(app)
+        12 => help()
+        _ => general(app)
+    }
+    Mac.finish()
+}

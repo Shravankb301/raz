@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+export BLOOD_CACHE_DIR="$PWD/.build/compiler-cache"
+export BLOOD_TOOLCHAIN=local BLOOD_TOOLCHAIN_AUTO=0
+export TMPDIR="$PWD/.build/tmp"
+mkdir -p "$TMPDIR"
+compiler="$PWD/.build/blood/bin/blood"
+if [ ! -x "$compiler" ]; then
+    echo "Run make setup to install the project-local Blood toolchain." >&2
+    exit 1
+fi
+# Blood 0.0.25 requires its cache outside the nearest Git checkout.
+# Build a disposable source mirror so the cache can stay in this project.
+if [ ! -d .build/source/.git ]; then
+    git init --quiet .build/source
+fi
+rsync -a --checksum --delete --exclude=.git app/ .build/source/
+cd .build/source
+exec "$compiler" "$@"

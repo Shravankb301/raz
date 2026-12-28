@@ -1,0 +1,126 @@
+namespace raz
+
+// Consumer Voice Command (0x0c/0xcf) -> Keyboard F13 (0x07/0x68).
+priv const VOICE: u64 = 0xc000000cf
+priv const F13: u64 = 0x700000068
+priv const SOURCE: str = "HIDKeyboardModifierMappingSrc"
+priv const DEST: str = "HIDKeyboardModifierMappingDst"
+
+@derive(Copy, Eq, Show)
+priv enum Contents { Empty, Exact, Other }
+
+priv struct Table {
+    ids: Vec<str> = []
+    contents: Contents = .Empty
+}
+
+priv fn contents_of(value: str) -> Contents {
+    if value == "(null)" || value == "()" { return .Empty }
+    let src = "${SOURCE}=$VOICE;"
+    let dst = "${DEST}=$F13;"
+    if value == "({$src$dst})" || value == "({$dst$src})" { return .Exact }
+    .Other
+}
+
+priv fn registry_id(id: str) -> bool {
+    if id.is_empty() || id.len() > 16 { return false }
+    for c in id.chars() {
+        if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') { continue }
+        return false
+    }
+    true
+}
+
+// hidutil on recent macOS prints one RegistryID per service, then a
+// possibly multiline property list. Accept only the two exact safe cases.
+priv fn parse_table(output: str) -> Option<Table> {
+    let words = std.text.split_whitespace(output)
+    if words.len() < 6 || words[0] != "RegistryID" || words[1] != "Key" || words[2] != "Value" { return .None }
+    let table = Table {}
+    let i: u64 = 3
+    while i < words.len() {
+        if i+2 >= words.len() || !registry_id(words[i]) || words[i+1] != "UserKeyMapping" { return .None }
+        if table.ids.contains(words[i]) { return .None }
+        table.ids.push(words[i].clone())
+        i += 2
+        let value = ""
+        while i < words.len() {
+            value.push(words[i])
+            i += 1
+            if value.ends_with(")") { break }
+        }
+        let contents = contents_of(value)
+        if table.ids.len() == 1 { table.contents = contents }
+        else if table.contents != contents { table.contents = .Other }
+    }
+    table.ids.sort()
+    .Some(move table)
+}
+
+priv service MappingIO {
+    fn read() -> str
+    fn write(on: bool) -> bool
+}
+
+priv fn hid(args: Vec<str>) -> Option<str> needs { std.sys.Process } {
+    let cmd = std.sys.command("/usr/bin/hidutil")
+    cmd.args = ["property", "--matching", "keyboard"]
+    for a in args { cmd.args.push(a.clone()) }
+    cmd.timeout_ns = 3000000000
+    let result: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+    let .Some(output) = result else { return .None }
+    .Some(output.stdout)
+}
+
+priv fn mapping_json(on: bool) -> str {
+    let pair = "{\"$SOURCE\":$VOICE,\"$DEST\":$F13}"
+    let list = if on { "[$pair]" } else { "[]" }
+    "{\"UserKeyMapping\":$list}"
+}
+
+priv layer KeyboardIO: MappingIO needs { std.sys.Process } {
+    fn read() -> str { hid(["--get", "UserKeyMapping"]) ?? "" }
+    fn write(on: bool) -> bool {
+        hid(["--set", mapping_json(on)]).is_some()
+    }
+}
+
+// Only undo a mapping if we started with empty keyboards, and the service
+// IDs and entire mapping still match. Never clear someone else's table.
+priv fn restore(mut owned: Vec<str>) -> u32 needs { MappingIO } {
+    if owned.is_empty() { return 0 }
+    let .Some(before) = parse_table(MappingIO.read()) else { return 4 }
+    if before.contents is .Empty { owned.clear(); return 0 }
+    if before.ids != owned || !(before.contents is .Exact) { return 4 }
+    if !MappingIO.write(false) { return 4 }
+    let .Some(after) = parse_table(MappingIO.read()) else { return 4 }
+    if after.ids != owned || !(after.contents is .Empty) { return 4 }
+    owned.clear()
+    0
+}
+
+priv fn install(mut owned: Vec<str>) -> u32 needs { MappingIO } {
+    let .Some(before) = parse_table(MappingIO.read()) else { return 2 }
+    if !owned.is_empty() || !(before.contents is .Empty) { return 1 }
+    owned = before.ids
+    let ok = MappingIO.write(true)
+    if parse_table(MappingIO.read()) is .Some(after) {
+        if ok && after.ids == owned && after.contents is .Exact { return 0 }
+    }
+    let _ = restore(mut owned)
+    3
+}
+
+// AppKit serializes setup, teardown and termination on a worker queue.
+@export("mk_remap")
+pub fn remap(handle: u64, operation: u32) -> u32 {
+    let owned = std.hot.box_take<Vec<str>>(handle)
+    let result: u32 = 2
+    provide { std.sys.SystemProcess, KeyboardIO } {
+        if operation == 1 { result = install(mut owned) }
+        else if operation == 0 { result = restore(mut owned) }
+        else if parse_table(MappingIO.read()).is_some() { result = 0 }
+    }
+    std.hot.box_put<Vec<str>>(handle, move owned)
+    result
+}
