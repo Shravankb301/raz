@@ -8,6 +8,7 @@ priv enum Capture { Idle, Pending, Starting, Listening, Finishing }
 priv struct Relay {
     phase: Capture = .Idle
     source: Input = Input {}
+    direct_mic: Input = Input {}
     access: u32 = 0
     result: bool = false
     previous: bool = false
@@ -121,12 +122,40 @@ priv fn start_relay(mut app: App) needs { Mac, Silence } {
 // A tap needs a matching accepted down edge, the original device and
 // state, and a short physical duration. A late timer cannot turn a hold
 // into an unmute. The ordinary toggle path also rechecks before writing.
+priv fn direct_mic(app: App) -> Input needs { Mac } {
+    if !(app.input.state is .Unsupported) || !app.complete || !Mac.direct_default(app.input.id) { return Input {} }
+    let mic = Input {}
+    for item in app.mics {
+        if item.kind == 1 {
+            if mic.id != 0 { return Input {} }
+            mic = item.input
+        }
+    }
+    mic
+}
+
+priv fn toggle_direct_mic(mut app: App, mic: Input) needs { Mac, Silence } {
+    if app.read_only || app.risk || app.guard || app.suspended || app.vm != 0 || app.loan.id != 0 { return }
+    let ok = mic == direct_mic(app) && Mac.direct_toggle(app.input.id, mic.id, mic.epoch, mic.state is .Muted)
+    reconcile(mut app, false, false, false)
+    let after = observe(mic.id)
+    let verified = confirmed(mic, ok, after)
+    let title = if verified { describe(after.state) } else { "Check microphone" }
+    let name = mic_name(mic.id)
+    log_event(mut app, symbol(after.state), title, name)
+    if app.notch {
+        Mac.flash(symbol(after.state), title, if app.hide_name { "Built-in microphone" } else { name.clone() }, "", if !verified { 2 } else if after.state is .Muted { 0 } else { 1 }, true, false, app.follow, false)
+    }
+    if !verified { Mac.recheck() }
+}
+
 priv fn valid_tap(app: App, now: u64) -> bool {
     let k = app.key
     app.relay.taps && k.phase is .Relay && k.calibrated && k.held && app.relay.phase is .Pending &&
     now >= k.started && now - k.started < HOLD_MS.to_u64()*1000000 &&
     !app.read_only && !app.suspended && !app.guard && !app.risk && app.loan.id == 0 &&
-    app.input.epoch != 0 && app.input == app.relay.source && can_toggle(app.input)
+    app.input == app.relay.source && ((app.input.epoch != 0 && can_toggle(app.input)) ||
+        (app.input.state is .Unsupported && app.relay.direct_mic.epoch != 0 && can_toggle(app.relay.direct_mic)))
 }
 
 priv fn relay_key(mut app: App, down: bool) -> bool needs { Mac, Silence } {
@@ -141,6 +170,7 @@ priv fn relay_key(mut app: App, down: bool) -> bool needs { Mac, Silence } {
             app.relay.demo = false
             app.relay.phase = .Pending
             app.relay.source = app.input
+            app.relay.direct_mic = direct_mic(app)
             Mac.relay_wait(84, HOLD_MS)
         }
         return false
@@ -149,6 +179,11 @@ priv fn relay_key(mut app: App, down: bool) -> bool needs { Mac, Silence } {
         .Pending => {
             Mac.relay_wait(0, 0)
             app.relay.phase = .Idle
+            if tap && app.relay.direct_mic.id != 0 {
+                let mic = app.relay.direct_mic
+                toggle_direct_mic(mut app, mic)
+                return false
+            }
             if tap { return true }
             if !app.relay.taps {
                 Mac.flash("hand.tap", "Hold F5 to speak", "Keep holding until Listening appears.", "", 0, true, false, app.follow, false)

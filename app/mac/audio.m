@@ -198,11 +198,15 @@ uint64_t mk_epoch(uint32_t device) {
     return preview ? device : epochs[@(device)].unsignedLongLongValue;
 }
 
-NSString *relayInputUID(uint32_t device) {
+NSString *watchedInputUID(uint32_t device) {
     NSString *identity = identities[@(device)];
-    if (readOnly || preview || !identity.length || mk_device() != device ||
+    if (readOnly || preview || !identity.length ||
         ![identity isEqual:stringProp(device, &uid)]) return nil;
     return identity;
+}
+
+NSString *relayInputUID(uint32_t device) {
+    return mk_device() == device ? watchedInputUID(device) : nil;
 }
 
 static bool setMute(uint32_t device, uint32_t value, bool requireDefault) {
@@ -213,6 +217,11 @@ static bool setMute(uint32_t device, uint32_t value, bool requireDefault) {
         !read32(device, &mute, &old) || old != (1 - value) ||
         (requireDefault && mk_device() != device)) return false;
     return !AudioObjectSetPropertyData(device, &mute, 0, NULL, sizeof(value), &value);
+}
+
+bool setMeetingMute(uint32_t device, NSString *identity, bool muted) {
+    return [identity isEqual:watchedInputUID(device)] &&
+        setMute(device, muted, false) && mk_read(device) == muted;
 }
 
 bool mk_write(uint32_t device, uint32_t value) {

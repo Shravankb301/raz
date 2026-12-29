@@ -20,6 +20,12 @@ NSView *islandView(NSString *icon, NSString *title, NSString *note, NSString *ba
                    uint32_t tone, BOOL expanded, CGFloat top, CGFloat gap);
 void playIsland(NSView *island);
 NSString *relayInputUID(uint32_t device);
+NSString *watchedInputUID(uint32_t device);
+uint32_t mk_scan(void);
+uint32_t mk_at(uint32_t index);
+uint64_t mk_epoch(uint32_t device);
+bool mk_complete(void);
+bool setMeetingMute(uint32_t device, NSString *identity, bool muted);
 double relayPower(void);
 NSView *relayActions(BOOL live);
 NSString *relayTranscript(void);

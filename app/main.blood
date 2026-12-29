@@ -28,6 +28,8 @@ extern service Mac {
     fn wait_after(ms: u32) = "mk_wait_after"
     fn show_app(bundle: [u8]) -> bool = "mk_show_app"
     fn vm_meeting() = "mk_vm_meeting"
+    fn direct_default(id: u32) -> bool = "mk_direct_default"
+    fn direct_toggle(direct: u32, mic: u32, epoch: u64, muted: bool) -> bool = "mk_direct_toggle"
     fn vm_pair() = "mk_vm_pair"
     fn vm_start(device: u32, low_latency: bool, link: bool, meeting: bool) -> bool = "mk_vm_start"
     fn vm_stop(keep: bool) = "mk_vm_stop"
@@ -243,7 +245,9 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
         }
         23 => switch_key(mut app.key)
         24 => {
-            if app.key.phase is .Detected && !app.key.held && !app.risk { app.key.phase = .Active }
+            if (app.key.phase is .Detected || (app.key.phase is .Testing && !app.suspended)) && !app.key.held && !app.risk {
+                app.key.phase = .Active
+            }
             else if app.key.phase is .Active {
                 app.key.phase = .Detected
                 app.key.borrow = false
@@ -336,6 +340,12 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
     if borrow && request {
         begin_loan(mut app)
     } else if request && !app.guard {
+        let mic = direct_mic(app)
+        if can_toggle(mic) {
+            toggle_direct_mic(mut app, mic)
+            draw(app)
+            return
+        }
         log_event(mut app, "mic", "Toggle requested", mic_name(before.id))
         toggle_mic(mut app)
         if !app.notice.is_empty() { log_event(mut app, "exclamationmark.triangle", "Action canceled or unconfirmed", "Check input state") }

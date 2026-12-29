@@ -72,10 +72,19 @@ priv fn general(app: App) needs { Mac } {
         return
     }
     let button = if app.risk { "Review inputs" } else if app.guard { "Check again" } else { audio_action(app.input.state) }
-    Mac.hero(emblem(app), headline(app), subtitle(app), tone(app), button,
-        if app.risk { 13 } else if !app.guard && can_toggle(app.input) { 3 } else { 7 })
+    let mic = direct_mic(app)
+    if !app.guard && !app.risk && can_toggle(mic) {
+        Mac.hero(symbol(mic.state), describe(mic.state), mic_name(mic.id), if mic.state is .Muted { 0 } else { 1 }, audio_action(mic.state), 3)
+    } else {
+        Mac.hero(emblem(app), headline(app), subtitle(app), tone(app), button,
+            if app.risk { 13 } else if !app.guard && can_toggle(app.input) { 3 } else { 7 })
+    }
     Mac.group("Microphone key")
     key_card(app)
+    if (app.key.phase is .Testing | .Detected) && !app.risk && !app.guard {
+        Mac.row("mic", "Use F5 for mute only", "Skip the hold test. Press once to mute or unmute.",
+            "Enable taps", 24, BUTTON, !app.key.held && !app.suspended)
+    }
     if registered(app.key) && app.relay.guided && app.relay.access != 1 {
         speech_access(app, !app.key.held && !app.risk)
     }
@@ -149,7 +158,8 @@ priv fn devices(app: App) needs { Mac } {
             _ => 11
         }
         let note = if mic.input.id == app.input.id { "Default input" } else { "Connected" }
-        Mac.row(device_icon(mic.kind), mic.name, note, describe(state), 0, kind, false)
+        let direct = mic.input.id == app.input.id && Mac.direct_default(mic.input.id)
+        Mac.row(device_icon(mic.kind), mic.name, note, if direct { "Virtual" } else { describe(state) }, 0, kind, false)
     }
     Mac.group("Routing")
     Mac.row("arrow.left.arrow.right", "Choose default input", "Calls may use a different microphone.", "Sound", 30, BUTTON, true)
@@ -169,7 +179,7 @@ priv fn timeline(app: App) needs { Mac } {
     }
 }
 
-priv fn f5_hint(app: App) -> str {
+priv fn f5_hint(app: App) -> str needs { Mac } {
     let r = app.relay
     let k = app.key
     if app.read_only { return "Key handling is disabled in this session." }
@@ -187,6 +197,7 @@ priv fn f5_hint(app: App) -> str {
     }
     if busy(k) { return key_status(k) }
     if k.phase is .Off { return "Tap to mute or unmute. Hold to transcribe." }
+    if k.phase is .Active && !k.borrow && can_toggle(direct_mic(app)) { return "Tap to mute or unmute the built-in microphone." }
     if k.phase is .Active { return key_status(k) }
     if k.phase is .Relay {
         if !r.taps {
@@ -195,6 +206,7 @@ priv fn f5_hint(app: App) -> str {
             return "Hold to transcribe. Short taps are ignored."
         }
         if r.access != 1 { return "Tap still toggles. Check speech access before holding." }
+        if can_toggle(direct_mic(app)) { return "Tap to toggle the built-in mic. Connect in Relay for calls and notes." }
         if app.input.state is .Muted && !k.borrow { return "Tap to unmute. A hold leaves this mic muted." }
         return "Tap to mute or unmute. Hold to transcribe."
     }
@@ -213,7 +225,7 @@ priv fn keyboard(app: App) needs { Mac } {
     let hold = k.phase is .Relay
     let active = k.phase is .Active
     let on = registered(k)
-    let ready = k.phase is .Detected | .Active | .Relay
+    let ready = k.phase is .Testing | .Detected | .Active | .Relay
     let running = relay_busy(r)
     let available = !running && !app.risk && !app.suspended && !k.held
     Mac.group("")
@@ -224,7 +236,6 @@ priv fn keyboard(app: App) needs { Mac } {
             Mac.row("mic", "Tap to mute or unmute",
                 if hold && !r.taps { "Short taps are ignored." }
                 else if hold { "Release before 320 ms to toggle." }
-                else if !ready { "Available after the first test press." }
                 else if app.guard { "Mute Guard only allows muting." }
                 else { "Mute control works without speech access." },
                 "", if hold { 137 } else { 24 }, toggle_style(active || (hold && r.taps)), ready && available)
@@ -279,6 +290,8 @@ priv fn help() needs { Mac } {
 }
 
 priv fn draw(app: App) needs { Mac } {
+    let mic = direct_mic(app)
+    let use_mic = !app.guard && !app.risk && can_toggle(mic)
     let state = app.input.state
     let detail = if app.notice.is_empty() { guidance(state) } else { app.notice.clone() }
     let action = if !app.risk && !app.guard && can_toggle(app.input) { audio_action(state) } else { "" }
@@ -290,6 +303,9 @@ priv fn draw(app: App) needs { Mac } {
         // The eye follows the room gate even while recording a local note.
         Mac.status(mic_name(app.input.id), app.vm != 2, app.vm > 4, app.vm == 4, virtual_title(app.vm),
             "Call input · RAZ Virtual Microphone", "", app.text, false, false, "F5 · Virtual Mic")
+    } else if use_mic {
+        Mac.status(mic_name(mic.id), mic.state is .Muted, false, false, describe(mic.state),
+            "RAZ Direct · Built-in microphone", audio_action(mic.state), app.text, app.direct, false, relay_stage(app))
     } else {
         Mac.status(mic_name(app.input.id), state is .Muted, tone(app) == 2, capturing,
             if capturing { "Relay · $status" } else { status.clone() }, info, action, app.text,
@@ -317,6 +333,7 @@ priv fn draw(app: App) needs { Mac } {
         else { "${app.mics.len()} inputs" }
     } else if app.guard && covered(app) && !app.risk { "Mute Guard is on · Inputs muted" }
     else if app.guard || app.risk { status.clone() }
+    else if use_mic { "Default · RAZ Direct" }
     else { "Default · ${describe(state)}" }
     Mac.begin(title, if app.vm != 0 { virtual_title(app.vm) } else { badge.clone() },
         if app.vm != 0 { virtual_tone(app.vm) } else { tone(app) }, app.page == 10, warning, app.page == 11)

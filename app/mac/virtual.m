@@ -261,6 +261,8 @@ static bool routeBlock(unsigned action,const void *pcm,unsigned token) {
 // Only an explicit session start opens physical input.
 static AudioDeviceID physical;
 static NSString *physicalUID;
+static AudioDeviceID sessionDefault;
+static bool restoreMute;
 static AudioQueueRef sourceQueue;
 static dispatch_queue_t worker;
 static _Atomic unsigned edge;
@@ -345,11 +347,22 @@ static void acceptSamples(const int16_t *data,unsigned count) {
         }
     }
 }
+static bool sourceRouteCurrent(AudioDeviceID device) {
+    AudioDeviceID current=number(SYS,kAudioHardwarePropertyDefaultInputDevice);
+    return sourceRouteMatches(device,sessionDefault,current,callDevice);
+}
+
 static bool startSource(AudioDeviceID device,NSString *uid) {
     if(!sourceAllowed(device) || !uid.length || ![uid isEqual:stringProperty(device,kAudioDevicePropertyDeviceUID)] ||
-       device!=number(SYS,kAudioHardwarePropertyDefaultInputDevice) || !verified() ||
+       !sourceRouteCurrent(device) || !verified() ||
        [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio]!=AVAuthorizationStatusAuthorized) return false;
     physical=device; physicalUID=uid;
+    if(approvedUnmute) {
+        if(mk_read(device)!=1) return false;
+        restoreMute=true;
+        if(!setMeetingMute(device,uid,false)) return false;
+    }
+    if(mk_read(device)!=0) return false;
     worker=dispatch_queue_create("com.shravankb301.raz.voice",
         dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL,QOS_CLASS_USER_INITIATED,0));
     AudioStreamBasicDescription format={.mSampleRate=16000,.mFormatID=kAudioFormatLinearPCM,
@@ -460,6 +473,15 @@ void mk_vm_stop(bool keep) {
     [watch invalidate]; watch=nil;
     openGeneration=0;
     closeSource();
+    if(restoreMute) {
+        restoreMute=false;
+        if(mk_read(physical)!=1 && !setMeetingMute(physical,physicalUID,true)) {
+            NSAlert *alert=[NSAlert new];
+            alert.messageText=@"Check the built-in microphone";
+            alert.informativeText=@"RAZ couldn’t confirm that the microphone was muted again. Check its state in Inputs.";
+            [alert beginSheetModalForWindow:settings completionHandler:nil];
+        }
+    }
     closeDirect();
     ++session; ++noteID;
     [task cancel]; task=nil; request=nil; recognizer=nil;
@@ -468,7 +490,7 @@ void mk_vm_stop(bool keep) {
     if(!keep) {
         unpublish();
         memset(fifo,0,sizeof fifo);
-        physical=0; physicalUID=nil; worker=nil;
+        physical=0; physicalUID=nil; worker=nil; sessionDefault=0;
     }
 }
 
@@ -491,7 +513,7 @@ static void monitor(void) {
         lastCheck=now;
         uint64_t stamp=lastInput;
         if(!verified() || (!fixtureRun &&
-            (physical!=number(SYS,kAudioHardwarePropertyDefaultInputDevice) ||
+            (!sourceRouteCurrent(physical) ||
              ![physicalUID isEqual:stringProperty(physical,kAudioDevicePropertyDeviceUID)] ||
              mk_read(physical)!=0 || !boundToPhysical(sourceQueue) ||
              now>(stamp?stamp:startAt)+(stamp?500000000ull:3000000000ull)))) halt();
@@ -508,8 +530,16 @@ bool mk_vm_start(uint32_t device,bool lowLatency,bool link,bool meeting) {
     if(preview) return true;
     NSString *uid=nil;
     if(!fixtureRun) {
-        if(mk_read(device)!=0) return false;
-        uid=relayInputUID(device);
+        sessionDefault=device;
+        if(meeting && approvedMic) {
+            if(!mk_direct_default(device) || builtInMic()!=approvedMic) return false;
+            device=approvedMic;
+            if(mk_read(device)!=approvedUnmute || ![approvedUID isEqual:watchedInputUID(device)]) return false;
+            uid=approvedUID;
+        } else {
+            if(mk_read(device)!=0) return false;
+            uid=relayInputUID(device);
+        }
         if(!uid || !sourceAllowed(device) ||
            SFSpeechRecognizer.authorizationStatus!=SFSpeechRecognizerAuthorizationStatusAuthorized) return false;
         recognizer=[SFSpeechRecognizer new];

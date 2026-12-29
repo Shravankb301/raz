@@ -4,6 +4,12 @@
 
 int main(void) {
     AudioDeviceID direct=17, physical=24;
+    assert(sourceRouteMatches(physical,direct,direct,direct));
+    assert(sourceRouteMatches(physical,physical,physical,0));
+    assert(!sourceRouteMatches(physical,direct,direct,0));
+    assert(!sourceRouteMatches(physical,direct,physical,direct));
+    assert(!sourceRouteMatches(physical,42,42,direct));
+    assert(!sourceRouteMatches(physical,0,0,0));
     const AudioDeviceID mixed[]={direct,physical};
     const AudioDeviceID reversed[]={physical,direct};
     assert(onlyMeetingInput(direct,&direct,sizeof direct));

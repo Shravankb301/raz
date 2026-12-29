@@ -4,13 +4,13 @@
 
 Apple Silicon · macOS 15+ · [Latest published release and installation notes](https://github.com/Shravankb301/raz/releases/latest)
 
-## RAZ 5.6 · Relay, Virtual Mic and Direct
+## RAZ 5.6.1 · Relay, Virtual Mic and Direct
 
 Tap the physical microphone key to mute or unmute. Hold the same key to transcribe locally, then edit, save or copy your transcript from the notch. RAZ is a native menu-bar app for Apple Silicon, written in [Blood](https://blood-lang.org/). It takes its name from [רָז](https://biblehub.com/hebrew/7328.htm), Aramaic for “secret” or “mystery.”
 
 ![Simulated Relay notch with Edit, Save and Copy actions](docs/relay.gif)
 
-**RAZ 5.6 is a source release candidate.** The download above points to the published release. Version 4.0 predates Relay. To try 5.6, [build the app](#build-and-run) and choose the route that fits your call.
+For mute only, open **Microphone → Options… → Set up mute** and turn on **Tap to mute or unmute**. With RAZ Direct as the Mac default, taps control the built-in microphone until you connect a meeting in Relay.
 
 | Use | Choose in Relay | Setup |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ Tap the physical microphone key to mute or unmute. Hold the same key to transcri
 
 [See the call controls](docs/virtual-setup.png) · [Read the test results and privacy limits](Driver/verification.md)
 
-**Outside call mode and Mute Guard, RAZ controls only the macOS default input.** Calls can use a different device. The calling app's own mute button is independent.
+**Outside call mode and Mute Guard, RAZ controls the macOS default input.** When RAZ Direct is the default, F5 taps control the built-in microphone. Connect in Relay to send meeting audio. Calls can use a different device. The calling app's own mute button is independent.
 
 ### Virtual Mic
 
@@ -37,7 +37,9 @@ Tap the physical microphone key to mute or unmute. Hold the same key to transcri
 
 ### RAZ Direct
 
-**Zoom and Google Meet** can select [RAZ Direct as a Mac microphone](Driver/README.md) without an SDK. Install the separate driver once, off-call. This development driver is ad-hoc signed and cannot authenticate local writers. Other software on the Mac could inject audio. Keep a supported physical microphone as your Mac default. Close other tabs and apps using microphones.
+**Zoom and Google Meet** can select [RAZ Direct as a Mac microphone](Driver/README.md) without an SDK. Install the separate driver once, off-call. This development driver is ad-hoc signed and cannot authenticate local writers. Other software on the Mac could inject audio. Close other tabs and apps using microphones.
+
+With **RAZ Direct** as the Mac default, Relay uses the Mac’s single built-in microphone. Check its name in the approval sheet. If muted, choose **Unmute mic and start room muted** to open it for this session. RAZ tries to restore its mute when the session ends. To use an external microphone, select it as the Mac default and leave it unmuted.
 
 1. Complete [Relay setup](#set-up-relay). Choose **RAZ Direct** in the meeting itself before enabling meeting audio. Check the selected input after joining or reconnecting. If the browser was already running when the driver was installed, quit and reopen it before the call. Browsers and sites can override one another.
 2. In **Relay → RAZ Direct → Zoom and Google Meet**, click **Connect…**. Check the process path and PID. Choose **Start muted** only if you trust that receiver and have verified its input. A browser can share one audio process among tabs. RAZ refuses the connection if it cannot verify that the process uses only RAZ Direct as input. It cannot tell which tab will receive speech.
@@ -166,7 +168,7 @@ To explore the UI during a call, quit any prior instance and run `open "dist/RAZ
 
 1. Open RAZ. It reads the default input and opens Microphone. Key handling starts **off**. Click the menu-bar icon to see the device and controls. With **Notch Studio → Menu bar → Click to toggle** enabled, right-click for the menu.
 2. Open **Microphone → Options…**. For an Apple keyboard with a microphone symbol at F5, start with **Dictation**. Review the scope below. Choose **Set up F5…** for [both gestures](#set-up-relay) or **Set up mute** to use only the mute switch.
-3. For mute-only setup, press and release the microphone key once. Look for **F5 detected** and check that Dictation stayed closed. This test cannot toggle the mic. If the key misbehaves, use **Turn off F5** and try **Standard F5**.
+3. For mute-only setup, you can choose **Enable taps** on the Microphone page as soon as the key is registered. To test the key first, press and release it once before enabling taps. Look for **F5 detected** and check that Dictation stayed closed. If the key misbehaves, use **Turn off F5** and try **Standard F5**.
 4. Turn on **Tap to mute or unmute**. In mute-only mode each accepted press acts immediately. RAZ ignores presses within 650 ms of the last release to suppress repeat bursts. Wait a second between taps. F5 options shows key signals and accepted presses separately. Test again and rearm after sleep or a session switch.
 5. Closing settings keeps the menu item running. Disable the key or quit normally to release it and attempt remap cleanup. Quitting leaves microphone states unchanged except for an active Borrowed Voice hold, which triggers a re-mute attempt.
 

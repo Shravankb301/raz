@@ -2,11 +2,18 @@ namespace raz
 
 // 1–4 are the audio worker's confirmed gate states. Starting and stopped
 // both own F5, so a delayed release cannot toggle the system microphone.
-priv fn virtual_ready(app: App) -> bool {
+priv fn call_ready(app: App) -> bool {
     app.vm == 0 && !app.read_only && !app.suspended && !app.guard && !app.risk &&
     app.loan.id == 0 && !app.key.borrow && !app.key.held && app.key.calibrated &&
-    app.key.phase is .Relay && app.relay.access == 1 && !relay_busy(app.relay) &&
-    app.input.id != 0 && app.input.state is .Unmuted
+    app.key.phase is .Relay && app.relay.access == 1 && !relay_busy(app.relay) && app.input.id != 0
+}
+
+priv fn virtual_ready(app: App) -> bool {
+    call_ready(app) && app.input.state is .Unmuted
+}
+
+priv fn meeting_ready(app: App) -> bool needs { Mac } {
+    virtual_ready(app) || (call_ready(app) && app.input.state is .Unsupported && Mac.direct_default(app.input.id))
 }
 
 priv fn virtual_title(state: u32) -> str {
@@ -74,9 +81,12 @@ priv fn virtual_controls(app: App) needs { Mac } {
         } else { "Send speech sooner. Wait for Local note or the call may hear your first words." },
             "", 203, toggle_style(app.low_latency), !app.read_only && !app.suspended)
         Mac.group("RAZ Direct")
-        Mac.row("video.fill", "Zoom and Google Meet", if virtual_ready(app) {
+        Mac.row("video.fill", "Zoom and Google Meet", if !meeting_ready(app) { hint }
+        else if app.input.state is .Unsupported {
+            "Uses your built-in mic. Select RAZ Direct in the call. Starts muted."
+        } else {
             "Select RAZ Direct in the call. Close other mic tabs. Starts muted."
-        } else { hint }, "Connect…", 206, BUTTON, virtual_ready(app))
+        }, "Connect…", 206, BUTTON, meeting_ready(app))
         Mac.row("cable.connector", "Local SDK receiver", "One compatible app · 40 ms protection · Starts muted", "Connect…", 204, BUTTON, virtual_ready(app))
         return
     }
@@ -112,7 +122,7 @@ priv fn virtual_event(mut app: App, action: u32, value: u32) -> bool needs { Mac
         return true
     }
     if action == 206 {
-        if virtual_ready(app) { Mac.vm_meeting() }
+        if meeting_ready(app) { Mac.vm_meeting() }
         return true
     }
     if action == 204 {
@@ -132,7 +142,7 @@ priv fn virtual_event(mut app: App, action: u32, value: u32) -> bool needs { Mac
             app.key.held = false
             Mac.dismiss()
             if !resume_alert(mut app) && app.ghost && app.notch { flash(app, false, "") }
-        } else if virtual_ready(app) {
+        } else if (action == 207 && meeting_ready(app)) || (action != 207 && virtual_ready(app)) {
             if connect { app.low_latency = false }
             app.vm_error = !Mac.vm_start(app.input.id, app.low_latency, connect, action == 207)
             app.linked = !app.vm_error && connect

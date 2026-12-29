@@ -524,6 +524,16 @@ void checkIntegration(void) {
     expectUI(hasLabel(settings.contentView,@"Key signals") && hasLabel(settings.contentView,@"Standard F5"),
              "Diagnostic counters remain available in Relay");
     snapshot(@"f5-active");
+    previewDevice = 79;
+    sendEventToBlood(2,0);
+    for (int tap=0; tap<2; tap++) {
+        [NSThread sleepForTimeInterval:.7];
+        if (!virtualTestKey(true) || !virtualTestKey(false)) abort();
+        expectUI(previewValue == (tap==0) && !mockStarts && previewDevice==79,
+                 tap==0 ? "Direct default F5 mutes the built-in mic" : "Direct default F5 unmutes the built-in mic");
+    }
+    previewDevice = 77;
+    sendEventToBlood(2,0);
     NSSize initial = settings.contentView.bounds.size;
     [settings setContentSize:settings.contentMinSize];
     snapshot(@"f5-small");

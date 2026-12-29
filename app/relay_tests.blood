@@ -148,6 +148,17 @@ test "taps never inherit a stale device or mute state" {
     assert !valid_tap(app, 920000000)
 }
 
+test "A virtual default needs a verified physical target for a tap" {
+    let app = pending_tap()
+    app.input = Input { id: 131, state: .Unsupported }
+    app.relay.source = app.input
+    assert !valid_tap(app, 920000000)
+    app.relay.direct_mic = Input { id: 77, epoch: 8, state: .Muted }
+    assert valid_tap(app, 920000000)
+    app.relay.direct_mic.epoch = 0
+    assert !valid_tap(app, 920000000)
+}
+
 test "tap requires the opt-in and a safe held key" {
     let app = pending_tap()
     app.relay.taps = false

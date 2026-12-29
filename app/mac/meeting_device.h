@@ -5,6 +5,12 @@
 // Core Audio may expose a single browser client for several tabs. Reject a
 // second input on that process, even if the Direct driver has just one reader.
 // Called on the control path only, never in a render callback.
+static inline bool sourceRouteMatches(AudioDeviceID source, AudioDeviceID initialDefault,
+                                      AudioDeviceID currentDefault, AudioDeviceID direct) {
+    return source && initialDefault && currentDefault == initialDefault &&
+        (source == initialDefault || initialDefault == direct);
+}
+
 static inline bool onlyMeetingInput(AudioDeviceID device,const AudioDeviceID *inputs,UInt32 bytes) {
     return device && inputs && bytes==sizeof(*inputs) && inputs[0]==device;
 }
