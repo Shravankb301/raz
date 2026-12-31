@@ -26,6 +26,9 @@ test "fresh muted input, calibration and an armed down edge are all required" {
         assert !loan_allowed(app, Input { id: 9, epoch: 8, state })
     }
     assert !loan_allowed(app, Input { id: 9, epoch: 11, state: .Muted })
+    app.key.calibrated = false
+    assert !loan_allowed(app, input)
+    app.key.calibrated = true
     assert !loan_allowed(App { input, key: app.key.clone(), guard: true }, input)
     assert !loan_allowed(App { input, key: app.key.clone(), read_only: true }, input)
     assert !loan_allowed(App { input, key: app.key.clone(), risk: true }, input)

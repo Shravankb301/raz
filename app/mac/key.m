@@ -66,7 +66,11 @@ static dispatch_queue_t mappingQueue(void) {
 void mk_mapping(bool install) {
     if (preview || readOnly) return;
     dispatch_async(mappingQueue(), ^{
-        uint32_t code = mk_remap(mappingHandle, install ? 1 : 0);
+        // Remember our own mapping so a crash cannot leave the key stuck.
+        NSUserDefaults *saved = NSUserDefaults.standardUserDefaults;
+        uint32_t code = mk_remap(mappingHandle, !install ? 0 : [saved boolForKey:@"MappingInstalled"] ? 3 : 1);
+        // A matching pair installed by someone else works too, but stays theirs.
+        if (!code) [saved setBool:install && mk_remap(mappingHandle, 4) forKey:@"MappingInstalled"];
         dispatch_async(dispatch_get_main_queue(), ^{ sendEventToBlood(5, code); });
     });
 }
@@ -75,13 +79,34 @@ void restoreKeyboard(void) {
     mk_unregister();
     if (preview || readOnly) return;
     __block uint32_t code;
-    dispatch_sync(mappingQueue(), ^{ code = mk_remap(mappingHandle, 0); });
+    dispatch_sync(mappingQueue(), ^{
+        code = mk_remap(mappingHandle, 0);
+        if (!code) [NSUserDefaults.standardUserDefaults setBool:NO forKey:@"MappingInstalled"];
+    });
     if (code) {
         NSAlert *alert = [NSAlert new];
         alert.messageText = @"Couldn’t verify Dictation key restoration";
         alert.informativeText = @"The keyboard or its mapping may have changed. Check hidutil or restart your Mac to clear temporary mappings.";
         [alert runModal];
     }
+}
+
+// Name an app that can swallow key presses before a global shortcut sees them.
+uint64_t mk_key_blocker(char *buffer, size_t capacity) {
+    if (preview) return 0;
+    CGEventTapInformation taps[64];
+    uint32_t count = 0;
+    if (CGGetEventTapList(64, taps, &count) != kCGErrorSuccess) return 0;
+    for (uint32_t i=0; i<count && i<64; i++) {
+        if (!taps[i].enabled || taps[i].options == kCGEventTapOptionListenOnly ||
+            !(taps[i].eventsOfInterest & CGEventMaskBit(kCGEventKeyDown)) || taps[i].tappingProcess == getpid()) continue;
+        NSData *name = [[NSRunningApplication runningApplicationWithProcessIdentifier:taps[i].tappingProcess].localizedName
+            dataUsingEncoding:NSUTF8StringEncoding];
+        if (!name.length || name.length > capacity) continue;
+        memcpy(buffer, name.bytes, name.length);
+        return name.length;
+    }
+    return 0;
 }
 
 uint32_t mk_inspect(uint64_t handle) {

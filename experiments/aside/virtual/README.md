@@ -1,6 +1,6 @@
 # RAZ Virtual Microphone
 
-Virtual Mic is part of the main RAZ app. See [call setup](../../../README.md#virtual-mic). It publishes a mono Core Audio input using a [process tap](https://developer.apple.com/documentation/coreaudio/capturing-system-audio-with-core-audio-taps) limited to RAZ's own output. RAZ requests muted playback of that process and leaves the system default input alone.
+Virtual Mic is part of the main RAZ app. See [call setup](../../../docs/GUIDE.md#virtual-mic). It publishes a mono Core Audio input using a [process tap](https://developer.apple.com/documentation/coreaudio/capturing-system-audio-with-core-audio-taps) limited to RAZ's own output. RAZ requests muted playback of that process and leaves the system default input alone.
 
 ## Run the call checks
 

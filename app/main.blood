@@ -41,6 +41,9 @@ extern service Mac {
     fn relay_start(device: u32) = "mk_relay_start"
     fn relay_stop(finish: bool) = "mk_relay_stop"
     fn relay_route(action: u32) -> bool = "mk_relay_route"
+    fn type_access(prompt: bool) -> bool = "mk_type_access"
+    fn type_target() = "mk_type_target"
+    fn type_text() -> u32 = "mk_type_text"
     fn focus_transcript() = "mk_focus_transcript"
     fn relay_card() = "mk_relay_card"
     fn clear_alert() -> bool = "mk_clear_alert"
@@ -56,6 +59,7 @@ extern service Mac {
     fn register(standard: bool) -> bool = "mk_register"
     fn unregister() = "mk_unregister"
     fn mapping(install: bool) = "mk_mapping"
+    fn key_blocker(mut buffer: [u8]) -> u64 = "mk_key_blocker"
     fn preference(index: u32) -> bool = "mk_pref"
     fn save(index: u32, value: bool) = "mk_save"
     fn open(page: u32) = "mk_open"
@@ -85,6 +89,7 @@ priv struct App {
     linked: bool = false
     meeting: bool = false
     low_latency: bool = false
+    typing: bool = false
     edit_group: u32 = 0
     after: Aftercall = Aftercall {}
     suspended: bool = false
@@ -174,9 +179,11 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
             app.hide_name = Mac.preference(3)
             app.ghost = Mac.preference(4)
             app.follow = Mac.preference(5)
+            app.typing = !app.read_only && Mac.preference(7)
             load_programs(mut app)
             app.after.enabled = !app.read_only && Mac.preference(6)
             refresh_watch(mut app, false)
+            load_key(mut app)
             scan = true
         }
         2 => scan = true
@@ -190,12 +197,20 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
             if app.risk { request = false }
             if request { log_event(mut app, "keyboard", "Microphone key", "Accepted press") }
         }
-        5 => mapping_result(mut app.key, value)
+        5 => {
+            mapping_result(mut app.key, value)
+            finish_swap(mut app)
+            if app.key.phase is .Off && !app.key.error.is_empty() && !(app.key.goal is .None) {
+                app.key.announce = false
+                Mac.flash("exclamationmark.triangle", "F5 needs attention", app.key.error, "", 2, true, false, app.follow, false)
+            }
+            let _ = settle_key(mut app)
+        }
         6 => {
             app.suspended = false
             reset_watch(mut app, app.after.enabled)
             refresh_watch(mut app, false)
-            pause_control(mut app.key)
+            wake_key(mut app)
             log_event(mut app, "sunrise", "Session resumed", "Checking connected inputs")
             scan = true
             retry = true
@@ -243,7 +258,15 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
                 app.key.error = ""
             }
         }
-        23 => switch_key(mut app.key)
+        23 => {
+            // From off this is mute-only setup. Otherwise it turns the key off.
+            let setup = app.key.phase is .Off
+            app.key.goal = if setup { .Mute } else { .None }
+            app.key.announce = setup
+            switch_key(mut app.key)
+            save_goal(app)
+            let _ = settle_key(mut app)
+        }
         24 => {
             if (app.key.phase is .Detected || (app.key.phase is .Testing && !app.suspended)) && !app.key.held && !app.risk {
                 app.key.phase = .Active
@@ -251,11 +274,15 @@ priv fn update(mut app: App, action: u32, value: u32) needs { Mac, Silence } {
             else if app.key.phase is .Active {
                 app.key.phase = .Detected
                 app.key.borrow = false
+                app.key.goal = .None
             }
+            remember_key(mut app)
+            save_goal(app)
         }
         25 => {
             if app.key.borrow || app.key.phase is .Relay { pause_control(mut app.key) }
             app.guard = !app.guard
+            if !app.guard { let _ = settle_key(mut app) }
             app.notice = ""
             log_event(mut app, "shield", if app.guard { "Mute Guard enabled" } else { "Mute Guard off" },
                 if app.guard { "Checking all inputs" } else { "Input states left unchanged" })
@@ -394,6 +421,10 @@ pub fn event(handle: u64, action: u32, value: u32) {
     let .Some(app) = std.hot.try_box_take<App>(handle) else { return }
     provide { Mac, DeviceSilence } {
         update(mut app, action, value)
+        if action == 4 && app.key.calibrated && !app.key.verified {
+            app.key.verified = true
+            Mac.save(12, true)
+        }
         if action == 4 || action == 5 || action == 23 || (action >= 78 && action <= 88) || action == 97 {
             Mac.relay_trace(action, value, app.relay.access, app.key.signals, relay_stage(app))
         }

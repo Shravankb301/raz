@@ -279,7 +279,6 @@ static void armMockRelay(void) {
     [NSThread sleepForTimeInterval:.84];
     sendEventToBlood(4,0);
     sendEventToBlood(18,0);
-    sendEventToBlood(82,0);
 }
 static void mockHold(void) {
     [NSThread sleepForTimeInterval:.67];
@@ -449,11 +448,52 @@ void checkIntegration(void) {
     extern bool previewPinned;
     extern NSString *previewBadge, *previewHeadline, *previewDetail;
     if (!preview || readOnly || previewValue) abort();
+    // One click arms the key. The very first tap mutes, before any access.
+    mockAccess = 0;
     sendEventToBlood(22,1);
     sendEventToBlood(97,0);
+    expectUI([previewHeadline isEqual:@"F5 is ready"], "One click makes F5 ready");
+    snapshot(@"setup-ready");
+    sendEventToBlood(4,1);
+    sendEventToBlood(4,0);
+    expectUI(previewValue==1, "The first tap mutes with no hold test or speech access");
+    [NSThread sleepForTimeInterval:.67];
+    sendEventToBlood(4,1);
+    sendEventToBlood(84,0);
+    sendEventToBlood(4,0);
+    expectUI(!mockStarts && previewValue==1, "A hold without access never records or toggles");
+    mockAccess = 1;
+    sendEventToBlood(9,0);
+    sendEventToBlood(6,0);
+    [NSThread sleepForTimeInterval:.67];
+    sendEventToBlood(4,1);
+    sendEventToBlood(4,0);
+    expectUI(previewValue==0, "F5 works right after sleep");
+    sendEventToBlood(25,0);
+    sendEventToBlood(25,0);
+    previewValue = 0;
+    sendEventToBlood(2,0);
+    expectUI(hasLabel(settings.contentView,@"Tap + hold"), "F5 returns after Mute Guard");
+    sendEventToBlood(23,0);
+    extern void mk_save(uint32_t index, bool value);
+    mk_save(8,true);
+    mk_save(11,true);
+    sendEventToBlood(1,0);
+    expectUI(hasLabel(settings.contentView,@"Tap + hold"), "A relaunch arms the saved key by itself");
+    sendEventToBlood(23,0);
+    sendEventToBlood(97,0);
+    sendEventToBlood(139,0);
+    expectUI([previewHeadline isEqual:@"No signal from F5"] && hasLabel(settings.contentView,@"F5 not responding?"),
+        "A silent key explains itself and offers the other key type");
+    snapshot(@"setup-silent");
+    [NSThread sleepForTimeInterval:.67];
     sendEventToBlood(4,1);
     [NSThread sleepForTimeInterval:.85];
     sendEventToBlood(4,0);
+    expectUI(!hasLabel(settings.contentView,@"F5 not responding?"), "The first press clears the warning");
+    // A quit keeps the choice. A fresh launch arms the key by itself.
+    extern bool mk_pref(uint32_t index);
+    expectUI(mk_pref(8) && !mk_pref(9) && mk_pref(11) && mk_pref(12), "The key, its type and the verified hold are saved");
     expectUI(hasLabel(settings.contentView,@"Tap + hold") && hasLabel(settings.contentView,@"Hold to transcribe"),
              "Guided setup exposes both gestures on Microphone");
     snapshot(@"mic-ready");
@@ -481,6 +521,15 @@ void checkIntegration(void) {
     expectUI([previewBadge isEqual:@"Room muted"] && [previewHeadline isEqual:@"Transcript ready"],
              "A virtual hold returns a transcript without opening the room");
     snapshot(@"virtual-result");
+    extern unsigned mockTyped, mockTargets;
+    sendEventToBlood(138,0);
+    sendEventToBlood(201,4);
+    sendEventToBlood(201,1);
+    sendEventToBlood(202,1);
+    expectUI(mockTyped==1 && mockTargets==1 && [previewBadge isEqual:@"Room muted"] &&
+        [previewHeadline isEqual:@"Typed at your cursor"], "A private call note is typed while the room stays muted");
+    sendEventToBlood(138,0);
+    mockTyped = mockTargets = 0;
     sendEventToBlood(47,0);
     expectUI([previewHeadline isEqual:@"Room muted"], "Room status returns after the transcript");
     sendEventToBlood(92,0);
@@ -544,7 +593,48 @@ void checkIntegration(void) {
     sendEventToBlood(4,0);
     expectUI(!previewValue && !mockStarts && hasLabel(settings.contentView,@"Hold only"),"Hold only ignores short presses");
     sendEventToBlood(137,0);
+    [NSThread sleepForTimeInterval:.67];
+    mockHold();
+    sendEventToBlood(88,0);
+    expectUI(!mockCapturing && mockFinishing, "A long hold is transcribed at the limit, not thrown away");
+    transcript = @"Long note";
+    mockFinishing = false;
+    sendEventToBlood(86,0);
+    sendEventToBlood(4,0);
+    [NSThread sleepForTimeInterval:.67];
+    sendEventToBlood(4,1);
+    sendEventToBlood(4,0);
+    expectUI(previewValue==1, "F5 still works after the time limit");
+    [NSThread sleepForTimeInterval:.67];
+    sendEventToBlood(4,1);
+    sendEventToBlood(4,0);
+    sendEventToBlood(92,0);
+    sendEventToBlood(11,0);
     expectUI(hasLabel(settings.contentView,@"Tap + hold"),"Two enabled gestures share one F5 setup");
+    extern uint32_t mockTypeResult;
+    extern NSString *typeable(NSString *text);
+    extern NSArray<NSString *> *typeChunks(NSString *text);
+    NSString *mixed = @"One 👩🏽‍💻 café 你好 — a longer sentence that needs several events.";
+    expectUI([[typeChunks(mixed) componentsJoinedByString:@""] isEqual:mixed] && [typeable(mixed) isEqual:mixed],
+        "Typing keeps every composed character");
+    expectUI([typeable(@"Send\r\nthis\tnow\n") isEqual:@"Send this now"], "Typing never sends Return or Tab");
+    transcript = nil;
+    mockPhrase(@"Not typed.");
+    expectUI(!mockTyped && !mockTargets && [previewHeadline isEqual:@"Transcript ready"], "Notes are not typed by default");
+    sendEventToBlood(18,0);
+    sendEventToBlood(138,0);
+    mockPhrase(@"Ship the fix today.");
+    expectUI(mockTyped==1 && mockTargets==1 && [previewHeadline isEqual:@"Typed at your cursor"],
+        "Type at cursor types each note once");
+    snapshot(@"type-at-cursor");
+    mockTypeResult = 3;
+    mockPhrase(@"Wrong window.");
+    expectUI(mockTyped==1 && [transcript isEqual:@"Wrong window."] && [previewHeadline hasPrefix:@"App changed"],
+        "A changed app keeps the note in the notch");
+    mockTypeResult = 0;
+    sendEventToBlood(95,0);
+    expectUI(mockTyped==1, "Reopening a transcript never types it again");
+    sendEventToBlood(138,0);
     sendEventToBlood(18,0);
     sendEventToBlood(40,0);
     mockActivity = 3;

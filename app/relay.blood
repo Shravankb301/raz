@@ -13,7 +13,6 @@ priv struct Relay {
     result: bool = false
     previous: bool = false
     demo: bool = false
-    guided: bool = false
     taps: bool = false
     note: str = ""
 }
@@ -25,12 +24,11 @@ priv fn relay_busy(r: Relay) -> bool { !(r.phase is .Idle) }
 
 priv fn can_arm(app: App) -> bool {
     !app.read_only && !app.suspended && !app.risk && !app.guard && app.loan.id == 0 &&
-    app.relay.access == 1 && !app.key.held && app.key.calibrated &&
-    (app.key.phase is .Detected | .Active) && !app.key.borrow
+    !app.key.held && (app.key.phase is .Testing | .Detected | .Active) && !app.key.borrow
 }
 
 priv fn can_capture(app: App, fresh: Input) -> bool {
-    app.key.phase is .Relay && app.key.calibrated && app.key.held && app.relay.access == 1 &&
+    app.key.phase is .Relay && app.key.held && app.relay.access == 1 &&
     !app.read_only && !app.risk && !app.guard && !app.suspended && app.loan.id == 0 &&
     app.relay.phase is .Pending && app.relay.source == fresh && app.input == fresh &&
     fresh.epoch != 0 && can_toggle(fresh) && (fresh.state is .Unmuted || app.key.borrow)
@@ -91,10 +89,13 @@ priv fn stop_relay(mut app: App, finish: bool, message: str) needs { Mac, Silenc
 priv fn start_relay(mut app: App) needs { Mac, Silence } {
     app.relay.previous = app.relay.result
     app.relay.access = Mac.relay_access(false)
+    // Ask for speech access on the first hold, when its purpose is clear.
+    if app.relay.access == 0 { app.relay.access = Mac.relay_access(true) }
     let fresh = sample()
     if !can_capture(app, fresh) {
         app.relay.phase = .Idle
-        app.relay.note = if app.relay.access != 1 { "Check speech access in F5 options." }
+        app.relay.note = if app.relay.access == 4 { "Allow access, then hold F5 again." }
+            else if app.relay.access != 1 { "Check speech access in F5 options." }
             else if fresh.state is .Muted { "Mic muted. Check F5 options." }
             else { "Check the default microphone." }
         reconcile(mut app, false, false, false)
@@ -116,6 +117,7 @@ priv fn start_relay(mut app: App) needs { Mac, Silence } {
     // The independent loan deadline still runs from the original unmute.
     Mac.relay_wait(88, 4000)
     relay_hud(app)
+    if app.typing { Mac.type_target() }
     Mac.relay_start(app.input.id)
 }
 
@@ -151,7 +153,7 @@ priv fn toggle_direct_mic(mut app: App, mic: Input) needs { Mac, Silence } {
 
 priv fn valid_tap(app: App, now: u64) -> bool {
     let k = app.key
-    app.relay.taps && k.phase is .Relay && k.calibrated && k.held && app.relay.phase is .Pending &&
+    app.relay.taps && k.phase is .Relay && k.held && app.relay.phase is .Pending &&
     now >= k.started && now - k.started < HOLD_MS.to_u64()*1000000 &&
     !app.read_only && !app.suspended && !app.guard && !app.risk && app.loan.id == 0 &&
     app.input == app.relay.source && ((app.input.epoch != 0 && can_toggle(app.input)) ||
@@ -231,24 +233,40 @@ priv fn relay_route(mut app: App, action: u32) needs { Mac } {
     if action == 91 && ok { leave_transcript(mut app) } else { relay_hud(app) }
 }
 
-// A final result stays in Relay. Only explicit controls copy or save it.
+// Typing is a separate opt-in. Every refusal keeps the transcript in the notch
+// where Copy still works, so a wrong target can never swallow a note.
+priv fn typed_title(result: u32) -> str {
+    match result {
+        0 => "Typed at your cursor"
+        1 => "Allow Accessibility to type"
+        2 => "No text field · Copy instead"
+        3 => "App changed · Copy instead"
+        4 => "Password field · Not typed"
+        _ => "Couldn’t type · Copy instead"
+    }
+}
+
+priv fn result_title(app: App) -> str needs { Mac } {
+    if app.typing { typed_title(Mac.type_text()) } else { "Transcript ready" }
+}
+
+priv fn typing_row(app: App) needs { Mac } {
+    let allowed = !app.typing || Mac.type_access(false)
+    Mac.row("character.cursor.ibeam", "Type at cursor",
+        if allowed { "Notes go into the text field you are using. RAZ never presses Return." }
+        else { "Allow RAZ in Privacy & Security → Accessibility, then try a note." },
+        "", 138, toggle_style(app.typing), !app.read_only && !relay_busy(app.relay) && app.vm != 4)
+}
+
+// A final result stays in Relay. It leaves only through explicit controls
+// or the Type at cursor opt-in.
 priv fn finish_relay(mut app: App) needs { Mac } {
     app.relay.phase = .Idle
     app.relay.result = true
     app.relay.previous = false
     app.relay.note = ""
-    relay_hud(app)
-}
-
-// Guided setup is explicit and lasts only for this session. The measuring
-// press can arm a later hold, but can never start recording or change mute.
-priv fn finish_setup(mut app: App) -> bool {
-    if !app.relay.guided || !(app.key.phase is .Detected) || !can_arm(app) { return false }
-    app.key.phase = .Relay
-    app.relay.taps = true
-    app.relay.guided = false
-    app.relay.note = ""
-    true
+    if !app.typing { relay_hud(app); return }
+    Mac.flash("waveform", result_title(app), "", describe(app.input.state), 5, true, false, app.follow, false)
 }
 
 priv fn relay_stage(app: App) -> str {
@@ -261,17 +279,16 @@ priv fn relay_stage(app: App) -> str {
     if busy(app.key) { return "Checking F5" }
     if app.key.phase is .Active { return if app.key.borrow { "Borrowed Voice" } else { "F5 · Mute only" } }
     if !(app.key.phase is .Relay) {
-        if app.key.held { return "F5 detected" }
-        if app.key.calibrated { return "Hold verified" }
-        if !app.relay.guided && app.key.phase is .Detected { return "F5 detected" }
-        return if app.key.signals == 0 { "Test F5" } else { "Try a longer hold" }
+        return if app.key.goal is .None { "F5 has no action" } else { "F5 is paused" }
     }
     match app.relay.phase {
         .Starting => "Opening microphone"
         .Listening => "Listening"
         .Finishing => "Transcribing on device"
         .Pending => "Keep holding F5"
-        .Idle => if app.relay.access != 1 {
+        .Idle => if app.key.silent { "No signal from F5" } else if app.relay.access == 0 {
+            "F5 is on"
+        } else if app.relay.access != 1 {
             if app.relay.taps { "F5 · Tap only" } else { "Check speech access" }
         } else if app.relay.taps { "F5 · Tap + hold" } else { "F5 · Hold only" }
     }
@@ -282,14 +299,10 @@ priv fn relay_event(mut app: App, action: u32, value: u32) -> bool needs { Mac, 
     let enabled = app.key.phase is .Relay
     let busy_now = relay_busy(app.relay)
     if (action == 10 || action == 11) && !app.read_only && registered(app.key) { app.relay.access = Mac.relay_access(false) }
-    if action == 23 || action == 24 || action == 25 || action == 82 {
-        app.relay.guided = false
-    }
-    if app.relay.guided && action == 4 && (app.key.phase is .Testing | .Detected) {
-        let _ = press_at(mut app.key, value != 0, key_time())
-        if value == 0 && finish_setup(mut app) {
-            Mac.flash("checkmark.circle", "F5 ready", "Tap to toggle · Hold to transcribe", "", 3, true, false, app.follow, false)
-        }
+    // After an interrupted open mic, one press only wakes the key back up.
+    if action == 4 && value == 0 && app.key.phase is .Detected && app.key.held && !(app.key.goal is .None) {
+        let _ = press_at(mut app.key, false, key_time())
+        let _ = settle_key(mut app)
         draw(app)
         return true
     }
@@ -311,12 +324,22 @@ priv fn relay_event(mut app: App, action: u32, value: u32) -> bool needs { Mac, 
         if action == 8 || action == 88 {
             let finalizing = app.relay.phase is .Finishing
             let opening = app.relay.phase is .Starting
-            if !finalizing {
+            if !finalizing && app.loan.id != 0 {
                 pause_control(mut app.key)
+            } else if !finalizing {
+                // The mic was already open, so keep the key armed. Treat the
+                // hold as released. Repeats inside the quiet window stay inert.
+                app.key.held = false
+                app.key.last_release = .Some(key_time())
+                if !opening && sample() == app.relay.source {
+                    stop_relay(mut app, true, "")
+                    draw(app)
+                    return true
+                }
             }
             stop_relay(mut app, false, if finalizing { "No final transcript. Try again." }
-                else if opening { "Input timed out. Test the key again." }
-                else { "Time limit. Test the key again." })
+                else if opening { "Input timed out. Try again." }
+                else { "Time limit reached. Try again." })
             draw(app)
             return true
         }
@@ -347,26 +370,35 @@ priv fn relay_event(mut app: App, action: u32, value: u32) -> bool needs { Mac, 
             if app.page != 11 { app.page = 10 }
             app.edit_group = 0
             app.relay.demo = false
-            app.relay.guided = true
             app.relay.note = ""
+            app.key.goal = .Both
+            app.key.announce = true
             if app.key.phase is .Off { switch_key(mut app.key) }
-            app.relay.access = Mac.relay_access(true)
-            let _ = finish_setup(mut app)
+            save_goal(app)
+            let _ = settle_key(mut app)
         }
+        139 => {
+            if registered(app.key) && app.key.signals == 0 {
+                app.key.silent = true
+                let name = blocker_name()
+                Mac.flash("exclamationmark.triangle", "No signal from F5",
+                    if name.is_empty() { "Press it once, or try the other key type." } else { "$name may be catching it. Pause it and try F5." },
+                    "", 2, true, false, app.follow, false)
+            }
+        }
+        140 => swap_key(mut app)
         96 => {
             if app.page != 18 || busy_now { return true }
             app.relay.demo = !app.relay.demo
             app.play = app.relay.demo
         }
         78 | 81 => {
-            if app.page != 18 && app.page != 11 && app.page != 10 && !(app.relay.guided && action == 81) { return false }
-            if registered(app.key) || app.relay.guided { app.relay.access = Mac.relay_access(false) }
-            let _ = finish_setup(mut app)
+            if app.page != 18 && app.page != 11 && app.page != 10 { return false }
+            if registered(app.key) { app.relay.access = Mac.relay_access(false) }
         }
         80 => {
             if !busy_now && (app.page == 18 || app.page == 11 || app.page == 10) {
                 app.relay.access = Mac.relay_access(true)
-                let _ = finish_setup(mut app)
             }
         }
         82 => {
@@ -379,12 +411,22 @@ priv fn relay_event(mut app: App, action: u32, value: u32) -> bool needs { Mac, 
                 app.key.phase = .Relay
                 app.relay.note = ""
             }
+            if app.key.phase is .Detected { app.key.goal = .None }
+            remember_key(mut app)
+            save_goal(app)
         }
         137 => {
             if app.page == 11 && enabled && !busy_now && !app.key.held &&
                 !app.suspended && !app.guard && !app.risk {
                 app.relay.taps = !app.relay.taps
+                remember_key(mut app)
             }
+        }
+        138 => {
+            if app.read_only || busy_now || app.vm == 4 { return true }
+            app.typing = !app.typing
+            Mac.save(7, app.typing)
+            if app.typing { let _ = Mac.type_access(true) }
         }
         83 => {
             if enabled && !busy_now && !app.key.held { app.key.borrow = !app.key.borrow }
@@ -432,28 +474,36 @@ priv fn relay_page(app: App) needs { Mac } {
     let r = app.relay
     let running = relay_busy(r)
     let protected = app.loan.id != 0 || app.risk
-    if !protected && !running && !r.demo { virtual_controls(app) }
+    if !protected && !running && !r.demo {
+        if app.vm == 0 {
+            Mac.group("After each note")
+            typing_row(app)
+        }
+        virtual_controls(app)
+    }
     if app.vm != 0 {
         if r.result {
             Mac.group(if r.previous { "Previous transcript" } else { "Last local transcript" })
             Mac.relay_card()
         }
         if !r.note.is_empty() { Mac.caption(r.note) }
+        Mac.group("After each note")
+        typing_row(app)
         return
     }
     if r.demo && !protected && !running {
         Mac.studio("waveform", "Transcript ready", "Send Ana the notes by Friday.", "Demo", 5, true, 6, app.play)
     } else if r.result && !running && !protected {
-        Mac.group("")
+        Mac.group("Transcript")
         Mac.row("text.alignleft", if r.previous { "Previous transcript" } else { "Last transcript" },
             if !r.note.is_empty() { r.note.clone() } else { "Edit here. Clears on the next transcript or when you quit." }, "", 0, BUTTON, false)
         Mac.relay_card()
         Mac.row("keyboard", relay_stage(app), f5_hint(app), "Microphone", 10, BUTTON, true)
     } else {
-        Mac.group("")
+        Mac.group("Microphone key")
         key_card(app)
         if app.key.phase is .Off && !app.read_only && !app.guard && !app.risk {
-            Mac.caption("Setup reserves F5 and requests Microphone and Speech Recognition.")
+            Mac.caption("F5 works as soon as you set it up. Your first hold asks for speech access.")
             Mac.group("")
         }
         if !running && !protected {

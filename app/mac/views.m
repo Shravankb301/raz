@@ -230,7 +230,7 @@ void mk_begin(SLICE(title), SLICE(status), uint32_t tone, bool overview, SLICE(w
     box(foot,NSMakeRect(0,0,sidebar-32,.65),0x353538,0);
     symbol(foot,@"lock",NSMakeRect(1,17,15,16),11,0x9999a4);
     label(foot,@"Local speech",NSMakeRect(20,17,84,16),11.5,NSFontWeightRegular,0xadadb6);
-    label(foot,[@"v" stringByAppendingString:[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @""],NSMakeRect(sidebar-59,17,32,16),11.5,NSFontWeightRegular,0x92929c);
+    label(foot,[@"v" stringByAppendingString:[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @""],NSMakeRect(sidebar-69,17,48,16),11.5,NSFontWeightRegular,0x92929c);
 }
 
 void mk_tab(SLICE(icon), SLICE(title), uint32_t action, bool selected) {

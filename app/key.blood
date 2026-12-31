@@ -15,7 +15,18 @@ priv struct Key {
     signals: u64 = 0
     requests: u64 = 0
     error: str = ""
+    // What to arm once the key is available. Survives sleep and relaunch.
+    goal: Goal = .None
+    verified: bool = false
+    announce: bool = false
+    silent: bool = false
+    swap: bool = false
 }
+
+@derive(Copy, Eq, Show)
+priv enum Goal { None, Both, Mute, Hold }
+
+priv const SILENT_MS: u32 = 7000
 
 priv fn registered(key: Key) -> bool {
     key.phase is .Testing | .Detected | .Active | .Relay
@@ -42,6 +53,10 @@ priv fn press_at(mut key: Key, down: bool, now: u64) -> bool {
             if key.measuring && key.phase is .Detected {
                 key.calibrated = now >= key.started && now-key.started >= 800000000 && now-key.started <= 5000000000
             }
+            // Ordinary use proves that this keyboard reports a real hold.
+            if (key.phase is .Active | .Relay) && now >= key.started && now-key.started >= 800000000 {
+                key.calibrated = true
+            }
         }
         key.measuring = false
         key.held = false
@@ -50,6 +65,7 @@ priv fn press_at(mut key: Key, down: bool, now: u64) -> bool {
     if key.held { return false }
     key.held = true
     key.signals += 1
+    key.silent = false
     if !(key.phase is .Active | .Relay) { key.calibrated = false }
     if key.last_release is .Some(previous) {
         if now < previous || now - previous < QUIET_NS { return false }
@@ -72,8 +88,8 @@ priv fn key_status(key: Key) -> str {
         .Off => "Off until you set up the key."
         .Installing => "Checking the keyboard mapping…"
         .Removing => "Restoring the keyboard mapping…"
-        .Testing => "Press the microphone key to test. Audio stays unchanged."
-        .Detected => "Press received. Turn on mute control when ready."
+        .Testing => "Press F5 once to turn it back on. Audio stays unchanged."
+        .Detected => "Press received. Choose an action in F5 options."
         .Relay => "Tap to mute or unmute. Hold to transcribe."
         .Active => "Press once to mute or unmute the default input."
     }
@@ -81,7 +97,7 @@ priv fn key_status(key: Key) -> str {
 
 priv fn mapping_message(code: u32) -> str {
     match code {
-        1 => "Existing keyboard mapping found. Left it unchanged."
+        1 => "Another app remapped this keyboard. Try Standard F5."
         2 => "Cannot read mappings. Try Standard F5."
         3 => "Remap unverified. Check hidutil or restart your Mac."
         4 => "Cleanup unverified. Check mappings or restart your Mac."
@@ -89,8 +105,7 @@ priv fn mapping_message(code: u32) -> str {
     }
 }
 
-// Register exclusively before requesting any HID change. Never remember an
-// enabled key across launches. Testing remains harmless even after detection.
+// Register exclusively before requesting any HID change.
 priv fn switch_key(mut key: Key) needs { Mac } {
     if busy(key) { return }
     pause_control(mut key)
@@ -98,6 +113,7 @@ priv fn switch_key(mut key: Key) needs { Mac } {
     key.signals = 0
     key.requests = 0
     key.error = ""
+    key.silent = false
     if registered(key) {
         Mac.unregister()
         if key.standard {
@@ -107,7 +123,7 @@ priv fn switch_key(mut key: Key) needs { Mac } {
             Mac.mapping(false)
         }
     } else if !Mac.register(key.standard) {
-        key.error = "Key unavailable. Check other keyboard shortcuts."
+        key.error = "Another app already uses this key. Close it or try the other key type."
     } else if key.standard {
         key.phase = .Testing
     } else {
@@ -127,4 +143,91 @@ priv fn mapping_result(mut key: Key, result: u32) needs { Mac } {
     } else {
         key.phase = .Off
     }
+}
+
+// Arm as soon as the key is available. The first real press already works.
+priv fn settle_key(mut app: App) -> bool needs { Mac } {
+    if !(app.key.phase is .Testing | .Detected) || app.key.held || app.key.goal is .None ||
+        app.read_only || app.suspended || app.risk || app.guard || app.loan.id != 0 { return false }
+    app.key.phase = if app.key.goal is .Mute { .Active } else { .Relay }
+    app.relay.taps = !(app.key.goal is .Hold)
+    app.relay.access = if app.key.goal is .Mute { app.relay.access } else { Mac.relay_access(false) }
+    if app.key.announce {
+        app.key.announce = false
+        Mac.relay_wait(139, SILENT_MS)
+        Mac.flash("checkmark.circle", "F5 is ready", match app.key.goal {
+            .Mute => "Tap to mute or unmute"
+            .Hold => "Hold to dictate"
+            _ => "Tap to mute · Hold to dictate"
+        }, "", 3, true, false, app.follow, false)
+    }
+    true
+}
+
+priv fn remember_key(mut app: App) needs { Mac } {
+    app.key.goal = match app.key.phase {
+        .Relay => if app.relay.taps { .Both } else { .Hold }
+        .Active => .Mute
+        .Off | .Removing => .None
+        _ => return
+    }
+    save_goal(app)
+}
+
+priv fn save_goal(app: App) needs { Mac } {
+    Mac.save(8, !(app.key.goal is .None))
+    Mac.save(9, app.key.goal is .Mute)
+    Mac.save(10, app.key.goal is .Hold)
+    Mac.save(11, app.key.standard)
+}
+
+priv fn load_key(mut app: App) needs { Mac } {
+    if app.read_only || !(app.key.phase is .Off) { return }
+    app.key.standard = Mac.preference(11)
+    app.key.verified = Mac.preference(12)
+    if !Mac.preference(8) { return }
+    app.key.goal = if Mac.preference(9) { .Mute } else if Mac.preference(10) { .Hold } else { .Both }
+    switch_key(mut app.key)
+    app.key.calibrated = app.key.verified
+    let _ = settle_key(mut app)
+}
+
+// Wake can drop the mapping. Check it again before trusting the key.
+priv fn wake_key(mut app: App) needs { Mac } {
+    pause_control(mut app.key)
+    app.key.calibrated = app.key.verified
+    if app.key.goal is .None || !registered(app.key) { return }
+    if app.key.standard {
+        let _ = settle_key(mut app)
+    } else {
+        app.key.phase = .Installing
+        Mac.mapping(true)
+    }
+}
+
+// Move between the two keyboard types without losing the chosen gestures.
+priv fn swap_key(mut app: App) needs { Mac } {
+    if app.read_only || busy(app.key) || relay_busy(app.relay) || app.key.held { return }
+    if app.key.goal is .None { app.key.goal = .Both }
+    if registered(app.key) { switch_key(mut app.key) }
+    app.key.swap = true
+    finish_swap(mut app)
+}
+
+priv fn finish_swap(mut app: App) needs { Mac } {
+    if !app.key.swap || !(app.key.phase is .Off) { return }
+    app.key.swap = false
+    if !app.key.error.is_empty() { return }
+    app.key.standard = !app.key.standard
+    app.key.announce = true
+    switch_key(mut app.key)
+    save_goal(app)
+    let _ = settle_key(mut app)
+}
+
+priv fn blocker_name() -> str needs { Mac } {
+    let buffer = Vec.filled<u8>(256, 0)
+    let size = Mac.key_blocker(mut buffer)
+    if size == 0 || size > buffer.len() { return "" }
+    std.text.from_utf8(buffer.slice(0, size)) ?? ""
 }

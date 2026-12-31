@@ -7,7 +7,7 @@ priv const SOURCE: str = "HIDKeyboardModifierMappingSrc"
 priv const DEST: str = "HIDKeyboardModifierMappingDst"
 
 @derive(Copy, Eq, Show)
-priv enum Contents { Empty, Exact, Other }
+priv enum Contents { Empty, Exact, Mixed, Other }
 
 priv struct Table {
     ids: Vec<str> = []
@@ -51,7 +51,10 @@ priv fn parse_table(output: str) -> Option<Table> {
         }
         let contents = contents_of(value)
         if table.ids.len() == 1 { table.contents = contents }
-        else if table.contents != contents { table.contents = .Other }
+        else if table.contents != contents {
+            // Our pair on some keyboards and nothing on the rest is still ours to extend.
+            table.contents = if contents is .Other || table.contents is .Other { .Other } else { .Mixed }
+        }
     }
     table.ids.sort()
     .Some(move table)
@@ -99,9 +102,16 @@ priv fn restore(mut owned: Vec<str>) -> u32 needs { MappingIO } {
     0
 }
 
-priv fn install(mut owned: Vec<str>) -> u32 needs { MappingIO } {
+priv fn install(mut owned: Vec<str>, adopt: bool) -> u32 needs { MappingIO } {
     let .Some(before) = parse_table(MappingIO.read()) else { return 2 }
-    if !owned.is_empty() || !(before.contents is .Empty) { return 1 }
+    if before.contents is .Other { return 1 }
+    if before.contents is .Exact {
+        // The same pair is already active, so the key works. Claim it for
+        // cleanup only if this app installed it, now or before a crash.
+        if adopt || !owned.is_empty() { owned = before.ids }
+        return 0
+    }
+    if before.contents is .Mixed && !adopt && owned.is_empty() { return 1 }
     owned = before.ids
     let ok = MappingIO.write(true)
     if parse_table(MappingIO.read()) is .Some(after) {
@@ -117,7 +127,8 @@ pub fn remap(handle: u64, operation: u32) -> u32 {
     let owned = std.hot.box_take<Vec<str>>(handle)
     let result: u32 = 2
     provide { std.sys.SystemProcess, KeyboardIO } {
-        if operation == 1 { result = install(mut owned) }
+        if operation == 1 || operation == 3 { result = install(mut owned, operation == 3) }
+        else if operation == 4 { result = if owned.is_empty() { 0 } else { 1 } }
         else if operation == 0 { result = restore(mut owned) }
         else if parse_table(MappingIO.read()).is_some() { result = 0 }
     }

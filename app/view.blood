@@ -81,21 +81,25 @@ priv fn general(app: App) needs { Mac } {
     }
     Mac.group("Microphone key")
     key_card(app)
-    if (app.key.phase is .Testing | .Detected) && !app.risk && !app.guard {
-        Mac.row("mic", "Use F5 for mute only", "Skip the hold test. Press once to mute or unmute.",
-            "Enable taps", 24, BUTTON, !app.key.held && !app.suspended)
+    if app.key.silent || (app.key.phase is .Off && !app.key.error.is_empty()) {
+        let name = blocker_name()
+        Mac.row("exclamationmark.bubble", "F5 not responding?",
+            if !name.is_empty() { "$name can catch key presses. Pause it and press F5, or switch the key type." }
+            else { "Press F5 once. If nothing happens, switch the key type." },
+            if app.key.standard { "Use mic key" } else { "Use standard F5" }, 140, BUTTON, !busy(app.key) && !app.key.held)
     }
-    if registered(app.key) && app.relay.guided && app.relay.access != 1 {
-        speech_access(app, !app.key.held && !app.risk)
+    if app.key.phase is .Relay && app.relay.access != 1 && app.relay.access != 0 && !app.risk {
+        speech_access(app, !app.key.held)
     }
+    if app.key.phase is .Relay && !app.risk { typing_row(app) }
     Mac.row("slider.horizontal.3", "Key and gestures",
         if app.key.phase is .Off { "Use F5 for mute only, or change the mapping." }
         else if app.key.borrow { "Temporary unmute is on. Other apps can hear you." }
         else { "Change tap and hold, or check key signals." }, "Options…", 11, BUTTON, true)
 
     if app.key.phase is .Off && !app.read_only && !app.risk && !app.guard {
-        Mac.caption(if app.key.standard { "Setup reserves standard F5 and requests Microphone and Speech Recognition." }
-            else { "Setup replaces Dictation until you quit and requests Microphone and Speech Recognition." })
+        Mac.caption(if app.key.standard { "RAZ remembers this key. Your first hold asks for speech access." }
+            else { "Replaces the Dictation key while RAZ is open. Your first hold asks for speech access." })
     }
     Mac.group("Protection")
     Mac.row("shield.lefthalf.filled", "Mute Guard", "Mute supported inputs, including new devices", "", 25, toggle_style(app.guard), true)
@@ -201,22 +205,20 @@ priv fn f5_hint(app: App) -> str needs { Mac } {
     if k.phase is .Active { return key_status(k) }
     if k.phase is .Relay {
         if !r.taps {
+            if r.access == 0 { return "Hold F5 once to allow dictation." }
             if r.access != 1 { return "Check speech access in F5 options." }
             if app.input.state is .Muted && !k.borrow { return "Unmute the microphone to transcribe." }
             return "Hold to transcribe. Short taps are ignored."
         }
+        if k.silent { return "Press F5 once. If nothing happens, use the fix below." }
+        if r.access == 0 { return "Tap to mute. Hold once to allow dictation." }
         if r.access != 1 { return "Tap still toggles. Check speech access before holding." }
         if can_toggle(direct_mic(app)) { return "Tap to toggle the built-in mic. Connect in Relay for calls and notes." }
         if app.input.state is .Muted && !k.borrow { return "Tap to unmute. A hold leaves this mic muted." }
         return "Tap to mute or unmute. Hold to transcribe."
     }
-    if !k.calibrated {
-        if !r.guided && k.phase is .Detected && !k.held { return "Enable taps in F5 options. For holds, test F5 for two seconds." }
-        if k.held { return "Release after two seconds. This hold is a test only." }
-        return "Hold F5 for two seconds and release. This test is silent."
-    }
-    if r.guided { return "Hold verified. Check speech access below." }
-    "Hold verified. Choose your gestures in F5 options."
+    if k.goal is .None { return "Choose what tap and hold should do in F5 options." }
+    "Press F5 once to turn it back on."
 }
 
 priv fn keyboard(app: App) needs { Mac } {
@@ -241,7 +243,6 @@ priv fn keyboard(app: App) needs { Mac } {
                 "", if hold { 137 } else { 24 }, toggle_style(active || (hold && r.taps)), ready && available)
         }
         Mac.row("waveform", "Hold to transcribe", if !hold && k.borrow { "Turn off Borrowed Voice first." }
-            else if !k.calibrated { "Test a two-second hold with mute control off." }
             else if r.access != 1 { "Allow local transcription below." }
             else { "Wait for Listening. Release to finish." },
             "", 82, toggle_style(hold), available && (hold || can_arm(app)))
@@ -251,20 +252,20 @@ priv fn keyboard(app: App) needs { Mac } {
         } else if active || k.calibrated {
             Mac.row("hand.raised", "Borrowed Voice", if k.calibrated {
                 "Hold to speak from mute for up to 10s. Replaces taps." }
-                else { "Turn off mute control and test a two-second hold." },
+                else { "Hold F5 for one second first, so RAZ can check your keyboard." },
                 "", 33, toggle_style(k.borrow), !app.guard && available && k.calibrated && active)
         }
         if r.access != 1 { speech_access(app, available) }
     }
     Mac.group("Keyboard")
-    Mac.row("keyboard", "Physical key", if k.standard { "Reserve standard F5 for this session." }
+    Mac.row("keyboard", "Physical key", if k.standard { "Reserve standard F5 while RAZ is open." }
         else { "Map the dictation key to F13 until you quit." }, "", 22,
         if k.standard { MODE + 1 } else { MODE }, k.phase is .Off)
     if !on {
-        Mac.row("mic", "Mute only", "Test F5 without requesting speech access.", "Set up mute", 23, BUTTON,
+        Mac.row("mic", "Mute only", "Use F5 without speech access.", "Set up mute", 23, BUTTON,
             !busy(k) && !app.risk && !app.read_only)
         Mac.group("Getting started")
-        Mac.row("hand.tap", "First hold", "Setup requests speech access. Hold F5 for two seconds to test the key silently.", "", 0, BUTTON, false)
+        Mac.row("hand.tap", "First hold", "macOS asks for speech access. Allow it, then hold again.", "", 0, BUTTON, false)
         Mac.row("waveform", "After transcription", "Edit, save or copy from the notch.", "Relay", 18, BUTTON, true)
     } else {
         Mac.row("scope", "Key signals · ${k.signals}", "Accepted presses · ${k.requests}", "F5", 0, CAPS, false)
@@ -283,7 +284,7 @@ priv fn help() needs { Mac } {
     Mac.row("shield", "Mute Guard", "Audio may pass while Guard reacts to a change or if a device can’t mute. Check Inputs for warnings.", "Inputs", 13, BUTTON, true)
     Mac.group("Privacy")
     Mac.row("lock", "On-device speech", "Virtual Mic and Direct read the mic until stopped, even when muted.", "Relay", 18, BUTTON, true)
-    Mac.row("keyboard", "One global key", "If macOS blocks the remap, use Standard F5. No typing monitor or Accessibility access is needed.", "F5 options", 11, BUTTON, true)
+    Mac.row("keyboard", "One global key", "If macOS blocks the remap, use Standard F5. RAZ never monitors typing. Only Type at cursor uses Accessibility.", "F5 options", 11, BUTTON, true)
 
     Mac.group("Restoring Dictation")
     Mac.row("arrow.counterclockwise", "Disable the key or quit normally", "A crash or keyboard change can leave F13 mapped. Restart to clear temporary mappings.", "", 0, BUTTON, false)

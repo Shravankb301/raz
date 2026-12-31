@@ -60,8 +60,8 @@ priv fn virtual_hud(app: App) needs { Mac } {
         true, true, app.follow, s >= 3)
 }
 
-priv fn virtual_result(app: App) needs { Mac } {
-    Mac.flash("waveform", if app.relay.previous { "Previous transcript" } else { "Transcript ready" },
+priv fn virtual_result(app: App, title: str) needs { Mac } {
+    Mac.flash("waveform", title,
         "", "Room muted", 5, true, false, app.follow, false)
 }
 
@@ -72,6 +72,7 @@ priv fn virtual_controls(app: App) needs { Mac } {
             else if app.key.borrow { "Turn off temporary unmute in F5 options first." }
             else if app.guard { "Turn off Mute Guard first." }
             else if !(app.key.phase is .Relay) || app.relay.access != 1 { "Set up F5 and local transcription to use call mode." }
+            else if !app.key.calibrated { "Hold F5 for one second first, so RAZ can check your keyboard." }
             else if app.input.state is .Muted { "Unmute the physical input before starting." }
             else if !(app.input.state is .Unmuted) { "Choose a supported physical input in Sound settings." }
             else { "Starts muted. Reads the mic continuously until stopped." }
@@ -169,6 +170,7 @@ priv fn virtual_event(mut app: App, action: u32, value: u32) -> bool needs { Mac
             if app.vm == 4 {
                 app.relay.previous = app.relay.result
                 app.relay.note = ""
+                if app.typing { Mac.type_target() }
             }
             virtual_hud(app)
         }
@@ -178,7 +180,8 @@ priv fn virtual_event(mut app: App, action: u32, value: u32) -> bool needs { Mac
                 app.relay.result = true
                 app.relay.previous = false
                 app.relay.note = ""
-                if app.vm == 1 { virtual_result(app) }
+                let title = result_title(app)
+                if app.vm == 1 { virtual_result(app, title) }
             }
             else { app.relay.note = "No local transcript. Check on-device speech." }
         }
@@ -192,7 +195,9 @@ priv fn virtual_event(mut app: App, action: u32, value: u32) -> bool needs { Mac
             return true
         }
         95 => {
-            if app.vm == 1 && app.relay.result { virtual_result(app) }
+            if app.vm == 1 && app.relay.result {
+                virtual_result(app, if app.relay.previous { "Previous transcript" } else { "Transcript ready" })
+            }
             return true
         }
         28 | 66 => virtual_hud(app)

@@ -2,7 +2,7 @@
 
 Run `Driver/build` at the repository root on Apple Silicon. It tests the driver, ad-hoc signs the plug-in and creates `dist/RAZ-Direct-Driver.pkg`. Installing the local package requires administrator approval and restarts Core Audio. Quit calls and recordings first. This development build has no Apple notarization. RAZ 5.6 checks for driver 1.2 (build 3).
 
-The installed microphone is always listed. It supplies silence without room packets and has no physical input. Choose **RAZ Direct** in the meeting and join computer audio before clicking **Connect…** in [Relay](../README.md#raz-direct). If a browser running during installation lists the input but cannot open it, quit and reopen that browser after saving work. Recheck the meeting's own device selector. Never proceed with a physical input fallback.
+The installed microphone is always listed. It supplies silence without room packets and has no physical input. Choose **RAZ Direct** in the meeting and join computer audio before clicking **Connect…** in [Relay](../docs/GUIDE.md#raz-direct). If a browser running during installation lists the input but cannot open it, quit and reopen that browser after saving work. Recheck the meeting's own device selector. Never proceed with a physical input fallback.
 
 ## What is protected
 

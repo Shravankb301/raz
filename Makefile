@@ -55,6 +55,8 @@ test:
 	.build/driver-test
 	xcrun clang -fobjc-arc -Iapp/mac Tools/meeting-input-test.m -framework Foundation -framework CoreAudio -o .build/meeting-input-test
 	.build/meeting-input-test
+	xcrun clang -fobjc-arc -Wall -Wextra -Werror -Iapp/mac Tools/type-test.m app/mac/type.m -framework AppKit -framework Carbon -o .build/type-test
+	.build/type-test
 
 preview: check-bundle
 	mkdir -p .build/previews

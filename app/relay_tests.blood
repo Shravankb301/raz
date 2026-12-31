@@ -5,25 +5,33 @@ priv fn ready_relay() -> App {
         key: Key { phase: .Detected, calibrated: true }, relay: Relay { access: 1 } }
 }
 
-test "Relay requires explicit access, hold calibration and exclusive key ownership" {
+test "F5 arms without a hold test and speech access only gates a hold" {
     let app = ready_relay()
-    assert can_arm(app)
-    for access in [0u32,2,3,4] {
-        app.relay.access = access
-        assert !can_arm(app)
-    }
-    app.relay.access = 1
     app.key.calibrated = false
-    assert !can_arm(app)
-    app.key.calibrated = true
+    for access in 0u32..5 {
+        app.relay.access = access
+        assert can_arm(app)
+    }
     app.key.phase = .Active
     app.key.borrow = true
     assert !can_arm(app)
     app.key.borrow = false
     app.key.held = true
     assert !can_arm(app)
+    app.key.held = false
+    app.key.phase = .Relay
+    app.key.held = true
+    app.relay.phase = .Pending
+    app.relay.source = app.input
+    for access in [0u32,2,3,4] {
+        app.relay.access = access
+        assert !can_capture(app, app.input)
+    }
+    app.relay.access = 1
+    assert can_capture(app, app.input)
     assert safe_action(18)
     for id in 80..96 { assert !safe_action(id.to_u32()) }
+    for id in [97u32,139,140] { assert !safe_action(id) }
 }
 
 test "Relay preserves the measured hold and rejects repeat edges" {
@@ -89,25 +97,17 @@ test "the live level is bounded and the capture HUD outlasts its deadline" {
     assert entry_ms(5) == ALERT_ENTER
 }
 
-test "only guided setup arms on release, with access and a measured hold" {
-    let app = ready_relay()
-    assert !finish_setup(mut app)
-    assert !safe_action(97)
-    app.relay.guided = true
-    app.key.phase = .Testing
-    assert !press_at(mut app.key, true, 0)
-    assert !finish_setup(mut app)
-    assert !press_at(mut app.key, false, 110000000)
-    assert !finish_setup(mut app)
-    assert !press_at(mut app.key, true, 1000000000)
-    assert !press_at(mut app.key, false, 3000000000)
-    app.relay.access = 2
-    assert !finish_setup(mut app)
-    app.relay.access = 1
-    assert finish_setup(mut app)
-    assert app.key.phase is .Relay && !app.key.borrow && !app.key.held
-    assert !relay_busy(app.relay) && !app.relay.guided
-    assert !press_at(mut app.key, true, 3070000000)
+test "ordinary use verifies a hold, and a short tap never unverifies it" {
+    let key = Key { phase: .Relay }
+    assert press_at(mut key, true, 0)
+    assert !press_at(mut key, false, 200000000)
+    assert !key.calibrated
+    assert press_at(mut key, true, 2000000000)
+    assert !press_at(mut key, false, 12000000000)
+    assert key.calibrated
+    assert press_at(mut key, true, 14000000000)
+    assert !press_at(mut key, false, 14100000000)
+    assert key.calibrated
 }
 
 priv fn pending_tap() -> App {
@@ -180,9 +180,16 @@ test "tap requires the opt-in and a safe held key" {
     assert !valid_tap(app, 920000000)
 }
 
+test "Typing is opt-in, blocked when read-only and explains each refusal" {
+    let app = App {}
+    assert !app.typing && !safe_action(138)
+    assert typed_title(0) == "Typed at your cursor"
+    for code in 1u32..6 { assert typed_title(code) != typed_title(0) }
+}
+
 test "session starts with F5 and temporary unmute off" {
     let app = App {}
-    assert app.key.phase is .Off && !app.relay.taps && !app.relay.guided
+    assert app.key.phase is .Off && !app.relay.taps && app.key.goal is .None
     assert !app.key.borrow
     assert relay_stage(app) == "F5 is off"
 }

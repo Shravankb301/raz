@@ -16,16 +16,25 @@ void sendEventToBlood(uint32_t action, uint32_t value) {
     if (!quitting) mk_event(model, action, value);
 }
 
-static NSString *prefName(uint32_t i) { return i == 6 ? @"Aftercall" : i == 5 ? @"FollowPointer" : i == 4 ? @"GhostStrip" : i == 3 ? @"HideDeviceName" : i == 2 ? @"ShowNotch" : i ? @"DirectClick" : @"ShowText"; }
+static NSString *prefName(uint32_t i) {
+    NSArray *names = @[@"ShowText", @"DirectClick", @"ShowNotch", @"HideDeviceName", @"GhostStrip", @"FollowPointer",
+        @"Aftercall", @"TypeAtCursor", @"KeyOn", @"KeyMuteOnly", @"KeyHoldOnly", @"KeyStandard", @"KeyVerified"];
+    return names[i];
+}
+static NSMutableDictionary *mockPrefs;
 uint64_t mk_clock(void) {
     return (uint64_t)(NSDate.date.timeIntervalSince1970 * 1000);
 }
 bool mk_pref(uint32_t i) {
-    NSNumber *saved = preview ? nil : [NSUserDefaults.standardUserDefaults objectForKey:prefName(i)];
+    NSNumber *saved = preview ? mockPrefs[prefName(i)] : [NSUserDefaults.standardUserDefaults objectForKey:prefName(i)];
     return saved ? saved.boolValue : i == 0 || i == 2;
 }
 void mk_save(uint32_t i, bool value) {
-    if (!preview && !readOnly) [NSUserDefaults.standardUserDefaults setBool:value forKey:prefName(i)];
+    if (readOnly) return;
+    if (preview) {
+        if (!mockPrefs) mockPrefs = [NSMutableDictionary new];
+        mockPrefs[prefName(i)] = @(value);
+    } else [NSUserDefaults.standardUserDefaults setBool:value forKey:prefName(i)];
 }
 void mk_open(uint32_t page) {
     NSString *link = page == 30 ? @"x-apple.systempreferences:com.apple.Sound-Settings.extension?input"
@@ -242,11 +251,15 @@ static void checkLoan(void) {
     sendEventToBlood(23,0);
     for (int scenario=0; scenario<5; ++scenario) {
         if (scenario==0 || scenario>=3) {
+            if (scenario==4) sendEventToBlood(6,0); // wake re-arms by itself
+            [NSThread sleepForTimeInterval:.70];
             sendEventToBlood(4,1);
-            [NSThread sleepForTimeInterval:1.05];
+            [NSThread sleepForTimeInterval:.90];
             sendEventToBlood(4,0);
-            if (previewValue!=1) abort();
-            sendEventToBlood(24,0);
+            // After a timeout the first press only wakes the key.
+            if (previewValue!=(scenario==3)) abort();
+            previewValue = 1;
+            sendEventToBlood(2,0);
             sendEventToBlood(33,0);
         }
         [NSThread sleepForTimeInterval:.70];
